@@ -5,9 +5,10 @@ Tez, yengil va zamonaviy **Feature-Sliced React + TypeScript + Tailwind CSS v4 +
 ## Arxitektura
 - **Frontend (`src/`)**: React 19, TypeScript, Vite, Tailwind CSS v4, Lucide Icons, React Router.
   - `features/landing`: Jonli interaktiv daraxt namunasiga ega zamonaviy kirish sahifasi (`UZ`, `ЎЗ`, `РУ`, `EN` tillari + Dark/Light rejim).
-  - `features/auth`: Sodda 1-bosqichli Login va Registratsiya (`Ism`, `Email`, `Parol`).
+  - `features/auth`: Sodda 1-bosqichli Login va Registratsiya (`Ism`, `Email`, `Parol`). `/builder` sahifasiga faqat tizimga kirgandan keyin kirish mumkin.
+  - `features/admin`: Admin panel (`/admin`) — barcha foydalanuvchilar, ularning shajaralari va harakatlar jurnali (`activity_logs`).
   - `features/tree`: Cheksiz pan/zoom kanvas, nol ustma-ust tushishsiz (`layoutEngine.ts`) vertikal/gorizontal daraxt hisoblagichi, **Yetti pusht** zanjiri (`yettiPusht.ts`), Bento-profil muharriri va **PNG / SVG / PDF** eksport.
-- **Backend (`server/`)**: Tashqi og‘ir ORM va kompilyatsiyalarsiz Node 24 ning ichki **`node:sqlite`** bazasi hamda `scrypt` + `HttpOnly` cookie autentifikatsiyasi.
+- **Backend (`server/`)**: Tashqi og‘ir ORM va kompilyatsiyalarsiz Node 24 ning ichki **`node:sqlite`** bazasi hamda `scrypt` + `HttpOnly` cookie autentifikatsiyasi. Standart admin hisob (`ADMIN_EMAIL` / `ADMIN_PASSWORD`, default `admin@shajara.uz` / `admin12345`).
 - **Hujjatlar (`docs/`)**: `MYSHAJARA_ANALYSIS.md` va `SHAJARA_GUIDE.md`.
 
 ## Ishga tushirish

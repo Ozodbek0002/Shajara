@@ -185,12 +185,22 @@ export function createAppServer({ dbPath, distDir = path.join(process.cwd(), 'di
             name,
             email,
             passwordHash: hashPassword(password),
+            role: 'user',
           });
+          const treeTitle = `${name.split(/\s+/)[0]} oilasi shajarasi`;
           db.createTree({
             id: crypto.randomUUID(),
             userId: user.id,
-            title: `${name.split(/\s+/)[0]} oilasi shajarasi`,
+            title: treeTitle,
             data: createStarterTree(name),
+          });
+          db.logActivity({
+            userId: user.id,
+            userName: user.name,
+            userEmail: user.email,
+            action: 'REGISTER',
+            targetTitle: treeTitle,
+            details: 'Yangi hisob ro‘yxatdan o‘tdi va boshlang‘ich shajara yaratildi',
           });
 
           const sessionToken = generateToken();
@@ -216,6 +226,14 @@ export function createAppServer({ dbPath, distDir = path.join(process.cwd(), 'di
 
           const sessionToken = generateToken();
           db.createSession(sessionToken, userRow.id);
+          db.logActivity({
+            userId: userRow.id,
+            userName: userRow.name,
+            userEmail: userRow.email,
+            action: 'LOGIN',
+            details: 'Tizimga kirdi',
+          });
+
           return sendJson(
             res,
             200,
@@ -224,6 +242,7 @@ export function createAppServer({ dbPath, distDir = path.join(process.cwd(), 'di
                 id: userRow.id,
                 name: userRow.name,
                 email: userRow.email,
+                role: userRow.role || 'user',
                 createdAt: userRow.created_at,
               },
             },
@@ -232,6 +251,15 @@ export function createAppServer({ dbPath, distDir = path.join(process.cwd(), 'di
         }
 
         if (method === 'POST' && pathname === '/api/auth/logout') {
+          if (currentUser) {
+            db.logActivity({
+              userId: currentUser.id,
+              userName: currentUser.name,
+              userEmail: currentUser.email,
+              action: 'LOGOUT',
+              details: 'Tizimdan chiqdi',
+            });
+          }
           db.deleteSession(token);
           return sendJson(res, 200, { ok: true }, { 'Set-Cookie': clearSessionCookie() });
         }
@@ -247,6 +275,25 @@ export function createAppServer({ dbPath, distDir = path.join(process.cwd(), 'di
           return sendJson(res, 401, { error: 'Avval tizimga kiring.' });
         }
 
+        if (method === 'POST' && pathname === '/api/activity') {
+          const body = await readJsonBody(req);
+          const action = String(body.action || '').trim().slice(0, 40);
+          const targetTitle = String(body.targetTitle || '').trim().slice(0, 120);
+          const details = String(body.details || '').trim().slice(0, 240);
+          if (!action) {
+            return sendJson(res, 400, { error: 'Harakat turi ko‘rsatilmagan.' });
+          }
+          const entry = db.logActivity({
+            userId: currentUser.id,
+            userName: currentUser.name,
+            userEmail: currentUser.email,
+            action,
+            targetTitle,
+            details,
+          });
+          return sendJson(res, 201, { entry });
+        }
+
         if (method === 'GET' && pathname === '/api/trees') {
           return sendJson(res, 200, { trees: db.listTrees(currentUser.id) });
         }
@@ -260,6 +307,14 @@ export function createAppServer({ dbPath, distDir = path.join(process.cwd(), 'di
             userId: currentUser.id,
             title,
             data,
+          });
+          db.logActivity({
+            userId: currentUser.id,
+            userName: currentUser.name,
+            userEmail: currentUser.email,
+            action: 'CREATE_TREE',
+            targetTitle: title,
+            details: `Yangi shajara yaratildi (${Object.keys(data.people || {}).length} ta a’zo)`,
           });
           return sendJson(res, 201, { tree });
         }
@@ -281,11 +336,55 @@ export function createAppServer({ dbPath, distDir = path.join(process.cwd(), 'di
                 : existing.title;
             const data = body.data && typeof body.data === 'object' ? body.data : existing.data;
             const updated = db.updateTree({ id: treeId, userId: currentUser.id, title, data });
+            const memberCount = Object.keys(data?.people || {}).length;
+            db.logActivity({
+              userId: currentUser.id,
+              userName: currentUser.name,
+              userEmail: currentUser.email,
+              action: 'UPDATE_TREE',
+              targetTitle: title,
+              details: `Shajara saqlandi (${memberCount} ta a’zo)`,
+            });
             return sendJson(res, 200, { tree: updated });
           }
           if (method === 'DELETE') {
+            const existing = db.getTree(treeId, currentUser.id);
             const deleted = db.deleteTree(treeId, currentUser.id);
+            if (deleted && existing) {
+              db.logActivity({
+                userId: currentUser.id,
+                userName: currentUser.name,
+                userEmail: currentUser.email,
+                action: 'DELETE_TREE',
+                targetTitle: existing.title,
+                details: 'Shajara o‘chirildi',
+              });
+            }
             return deleted ? sendJson(res, 200, { ok: true }) : sendJson(res, 404, { error: 'Shajara topilmadi.' });
+          }
+        }
+
+        // Admin-only routes
+        if (pathname.startsWith('/api/admin/')) {
+          if (currentUser.role !== 'admin') {
+            return sendJson(res, 403, { error: 'Faqat adminlar uchun ruxsat etilgan.' });
+          }
+          if (method === 'GET' && pathname === '/api/admin/overview') {
+            return sendJson(res, 200, db.getAdminOverview());
+          }
+          const roleMatch = pathname.match(/^\/api\/admin\/users\/([^/]+)\/role$/);
+          if (method === 'PATCH' && roleMatch) {
+            const targetUserId = decodeURIComponent(roleMatch[1]);
+            const body = await readJsonBody(req);
+            const nextRole = body.role === 'admin' ? 'admin' : 'user';
+            if (targetUserId === currentUser.id && nextRole !== 'admin') {
+              return sendJson(res, 400, { error: 'O‘z admin huquqingizni olib tashlay olmaysiz.' });
+            }
+            const updatedUser = db.updateUserRole(targetUserId, nextRole);
+            if (!updatedUser) {
+              return sendJson(res, 404, { error: 'Foydalanuvchi topilmadi.' });
+            }
+            return sendJson(res, 200, { user: updatedUser });
           }
         }
 

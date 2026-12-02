@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { Eye, EyeOff, ArrowLeft, Sparkles } from 'lucide-react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Eye, EyeOff, ArrowLeft, Sparkles, Lock } from 'lucide-react';
 import { useApp } from '@/shared/lib/AppContext';
 import { useAuth } from '@/features/auth/AuthContext';
 import { Logo } from '@/shared/ui/Logo';
@@ -10,6 +10,10 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
   const { t } = useApp();
   const { login, register } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+
+  const state = location.state as { from?: string } | null;
+  const redirectFrom = state?.from;
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -25,12 +29,12 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
     setError('');
     setSubmitting(true);
     try {
-      if (isRegister) {
-        await register(name, email, password);
-      } else {
-        await login(email, password);
-      }
-      navigate('/builder');
+      const loggedUser = isRegister
+        ? await register(name, email, password)
+        : await login(email, password);
+      const target =
+        loggedUser.role === 'admin' ? '/admin' : redirectFrom || '/builder';
+      navigate(target, { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Xatolik yuz berdi');
     } finally {
@@ -62,6 +66,13 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
               {isRegister ? t.auth.registerSubtitle : t.auth.loginSubtitle}
             </p>
           </div>
+
+          {redirectFrom && !error && (
+            <div className="mb-4 flex items-center gap-2 rounded-2xl border border-amber-400/35 bg-amber-500/10 px-4 py-3 text-xs font-semibold text-amber-300">
+              <Lock className="h-4 w-4 shrink-0" />
+              Shajara daraxti sahifasini ochish uchun avval tizimga kiring.
+            </div>
+          )}
 
           {error && (
             <div className="mb-4 rounded-2xl border border-rose-500/35 bg-rose-500/10 px-4 py-3 text-sm text-rose-400">
@@ -135,22 +146,17 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
             </button>
           </form>
 
-          <div className="mt-6 flex flex-col items-center gap-3 text-sm">
+          <div className="mt-6 flex flex-col items-center gap-2 text-sm">
             <p className="text-[var(--text-secondary)]">
               {isRegister ? t.auth.hasAccount : t.auth.noAccount}{' '}
               <Link
                 to={isRegister ? '/login' : '/register'}
+                state={state}
                 className="font-bold text-[var(--accent-emerald)] hover:underline"
               >
                 {isRegister ? t.nav.login : t.nav.register}
               </Link>
             </p>
-            <Link
-              to="/builder"
-              className="text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--accent-emerald)] transition-colors"
-            >
-              {t.auth.guestContinue}
-            </Link>
           </div>
         </div>
       </main>

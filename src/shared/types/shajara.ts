@@ -6,6 +6,8 @@ export type ThemeMode = 'dark' | 'light';
 
 export type LayoutOrientation = 'vertical' | 'horizontal';
 
+export type UserRole = 'user' | 'admin';
+
 export interface Person {
   id: string;
   firstName: string;
@@ -46,7 +48,66 @@ export interface AuthUser {
   id: string;
   name: string;
   email: string;
+  role: UserRole;
   createdAt?: string;
 }
 
 export type RelativeRole = 'father' | 'mother' | 'spouse' | 'child' | 'sibling';
+
+export type ActivityAction =
+  | 'REGISTER'
+  | 'LOGIN'
+  | 'LOGOUT'
+  | 'CREATE_TREE'
+  | 'UPDATE_TREE'
+  | 'DELETE_TREE'
+  | 'ADD_MEMBER'
+  | 'UPDATE_MEMBER'
+  | 'DELETE_MEMBER'
+  | 'EXPORT_TREE';
+
+export interface ActivityLogEntry {
+  id: string;
+  userId: string;
+  userName: string;
+  userEmail: string;
+  action: ActivityAction;
+  targetTitle?: string;
+  details?: string;
+  createdAt: string;
+}
+
+export interface AdminUserSummary {
+  id: string;
+  name: string;
+  email: string;
+  role: UserRole;
+  createdAt: string;
+  treeCount: number;
+  memberCount: number;
+  lastActiveAt: string | null;
+}
+
+export interface AdminTreeSummary {
+  id: string;
+  userId: string;
+  ownerName: string;
+  ownerEmail: string;
+  title: string;
+  memberCount: number;
+  unionCount: number;
+  updatedAt: string;
+  data: ShajaraTreeData;
+}
+
+export interface AdminOverviewResponse {
+  stats: {
+    totalUsers: number;
+    totalTrees: number;
+    totalMembers: number;
+    totalActivities: number;
+  };
+  users: AdminUserSummary[];
+  trees: AdminTreeSummary[];
+  activities: ActivityLogEntry[];
+}

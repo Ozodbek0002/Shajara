@@ -8,16 +8,17 @@ import {
   ArrowLeftRight,
   Plus,
   Check,
-  RotateCcw,
   LogOut,
   FileImage,
   FileCode2,
   Printer,
+  ShieldCheck,
 } from 'lucide-react';
 import { useApp } from '@/shared/lib/AppContext';
 import { useAuth } from '@/features/auth/AuthContext';
 import { SAMPLE_SHARAJA_TREE } from '@/shared/lib/sampleTree';
 import { apiRequest } from '@/shared/lib/api';
+import { logClientActivity } from '@/shared/lib/activityClient';
 import type { LayoutOrientation, Person, RelativeRole, ShajaraTreeData, ShajaraTreeRecord } from '@/shared/types/shajara';
 import { computeTreeLayout } from '@/features/tree/lib/layoutEngine';
 import { computeYettiPusht } from '@/features/tree/lib/yettiPusht';
@@ -28,24 +29,14 @@ import { ThemeToggle } from '@/shared/ui/Controls';
 import { TreeCanvas } from '@/features/tree/components/TreeCanvas';
 import { MemberDrawer } from '@/features/tree/components/MemberDrawer';
 
-const LOCAL_STORAGE_KEY = 'shajara_guest_tree_v1';
-
 export function TreeBuilderPage() {
   const { theme } = useApp();
   const { user, backendMode, logout } = useAuth();
 
   const [trees, setTrees] = useState<ShajaraTreeRecord[]>([]);
-  const [activeTreeId, setActiveTreeId] = useState<string>('guest');
-  const [title, setTitle] = useState<string>('Otaboyevlar shajarasi');
-  const [treeData, setTreeData] = useState<ShajaraTreeData>(() => {
-    try {
-      const saved = localStorage.getItem(LOCAL_STORAGE_KEY);
-      if (saved) return JSON.parse(saved) as ShajaraTreeData;
-    } catch {
-      // ignore invalid cache
-    }
-    return SAMPLE_SHARAJA_TREE;
-  });
+  const [activeTreeId, setActiveTreeId] = useState<string>('');
+  const [title, setTitle] = useState<string>('Shajaram');
+  const [treeData, setTreeData] = useState<ShajaraTreeData>(SAMPLE_SHARAJA_TREE);
 
   const [selectedId, setSelectedId] = useState<string | undefined>(treeData.rootFocusId || 'p-self');
   const [orientation, setOrientation] = useState<LayoutOrientation>('vertical');
@@ -61,13 +52,8 @@ export function TreeBuilderPage() {
 
   const localUserTreesKey = user ? `shajara_local_trees_${user.id}` : '';
 
-  // Load user's saved trees (SQLite server or local browser storage fallback)
   useEffect(() => {
-    if (!user) {
-      setTrees([]);
-      setActiveTreeId('guest');
-      return;
-    }
+    if (!user) return;
 
     if (backendMode === 'local') {
       try {
@@ -122,7 +108,6 @@ export function TreeBuilderPage() {
     };
   }, [user, backendMode, localUserTreesKey]);
 
-  // Ctrl+K / Cmd+K quick member search shortcut
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
@@ -136,14 +121,9 @@ export function TreeBuilderPage() {
   }, []);
 
   const persistTree = (nextTitle: string, nextData: ShajaraTreeData) => {
+    if (!user || !activeTreeId) return;
     setSaveState('saving');
     if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
-
-    if (!user || activeTreeId === 'guest') {
-      localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(nextData));
-      saveTimerRef.current = window.setTimeout(() => setSaveState('saved'), 180);
-      return;
-    }
 
     if (backendMode === 'local') {
       const now = new Date().toISOString();
@@ -196,9 +176,17 @@ export function TreeBuilderPage() {
   }, [treeData.people, searchQuery]);
 
   const handleAddRelative = (personId: string, role: RelativeRole) => {
+    const anchor = treeData.people[personId];
     const { nextTree, newPersonId } = addRelative(treeData, personId, role);
     applyTreeChange(nextTree);
     setSelectedId(newPersonId);
+    logClientActivity(
+      backendMode,
+      user,
+      'ADD_MEMBER',
+      title,
+      `${anchor?.firstName || 'Shaxs'} ga qarindosh qo‘shdi (${role})`,
+    );
   };
 
   const handleUpdatePerson = (personId: string, patch: Partial<Person>) => {
@@ -206,9 +194,19 @@ export function TreeBuilderPage() {
   };
 
   const handleDeletePerson = (personId: string) => {
+    const removed = treeData.people[personId];
     const nextTree = deletePerson(treeData, personId);
     applyTreeChange(nextTree);
     setSelectedId(nextTree.rootFocusId || Object.keys(nextTree.people)[0]);
+    if (removed) {
+      logClientActivity(
+        backendMode,
+        user,
+        'DELETE_MEMBER',
+        title,
+        `${removed.firstName} ${removed.lastName} daraxtdan o‘chirildi`,
+      );
+    }
   };
 
   const handleCreateNewTree = async () => {
@@ -245,6 +243,7 @@ export function TreeBuilderPage() {
       setTreeData(created.data);
       setSelectedId('p-root');
       setCenterTrigger((c) => c + 1);
+      logClientActivity(backendMode, user, 'CREATE_TREE', created.title, 'Yangi shajara yaratildi');
       return;
     }
     const res = await apiRequest<{ tree: ShajaraTreeRecord }>('/api/trees', {
@@ -259,11 +258,12 @@ export function TreeBuilderPage() {
     setCenterTrigger((c) => c + 1);
   };
 
-  const handleResetDemo = () => {
-    setTitle('Otaboyevlar shajarasi');
-    applyTreeChange(SAMPLE_SHARAJA_TREE, 'Otaboyevlar shajarasi');
-    setSelectedId('p-self');
-    setCenterTrigger((c) => c + 1);
+  const handleExport = (format: 'PNG' | 'SVG' | 'PDF') => {
+    if (format === 'PNG') downloadPng(layout, title, theme);
+    if (format === 'SVG') downloadSvg(layout, title, theme);
+    if (format === 'PDF') printTreeAsPdf(layout, title, theme);
+    setExportOpen(false);
+    logClientActivity(backendMode, user, 'EXPORT_TREE', title, `Shajara ${format} formatda eksport qilindi`);
   };
 
   return (
@@ -275,7 +275,7 @@ export function TreeBuilderPage() {
             <Logo size="sm" />
             <div className="hidden sm:block h-6 w-px bg-[var(--border-hairline)]" />
 
-            {user && trees.length > 1 && (
+            {trees.length > 1 && (
               <select
                 value={activeTreeId}
                 onChange={(e) => {
@@ -312,11 +312,9 @@ export function TreeBuilderPage() {
               <Check className="h-3 w-3 text-emerald-400" />
               {saveState === 'saving'
                 ? 'Saqlanmoqda...'
-                : !user
-                  ? 'Mehmon rejimi'
-                  : backendMode === 'server'
-                    ? 'SQLite saqlandi'
-                    : 'Brauzerda saqlandi'}
+                : backendMode === 'server'
+                  ? 'SQLite saqlandi'
+                  : 'Brauzerda saqlandi'}
             </span>
           </div>
 
@@ -376,7 +374,11 @@ export function TreeBuilderPage() {
               className="glass-pill inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold hover:border-[var(--border-strong)] cursor-pointer"
               title="Yo‘nalishni almashtirish"
             >
-              {orientation === 'vertical' ? <ArrowDownUp className="h-3.5 w-3.5 text-emerald-400" /> : <ArrowLeftRight className="h-3.5 w-3.5 text-emerald-400" />}
+              {orientation === 'vertical' ? (
+                <ArrowDownUp className="h-3.5 w-3.5 text-emerald-400" />
+              ) : (
+                <ArrowLeftRight className="h-3.5 w-3.5 text-emerald-400" />
+              )}
               <span className="hidden md:inline">{orientation === 'vertical' ? 'Vertikal' : 'Gorizontal'}</span>
             </button>
 
@@ -409,10 +411,7 @@ export function TreeBuilderPage() {
                 <div className="absolute right-0 mt-2 w-48 rounded-2xl glass-panel p-1.5 z-50 space-y-1">
                   <button
                     type="button"
-                    onClick={() => {
-                      downloadPng(layout, title, theme);
-                      setExportOpen(false);
-                    }}
+                    onClick={() => handleExport('PNG')}
                     className="w-full flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold hover:bg-[var(--bg-subtle)] cursor-pointer"
                   >
                     <FileImage className="h-3.5 w-3.5 text-emerald-400" />
@@ -420,10 +419,7 @@ export function TreeBuilderPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      downloadSvg(layout, title, theme);
-                      setExportOpen(false);
-                    }}
+                    onClick={() => handleExport('SVG')}
                     className="w-full flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold hover:bg-[var(--bg-subtle)] cursor-pointer"
                   >
                     <FileCode2 className="h-3.5 w-3.5 text-teal-400" />
@@ -431,10 +427,7 @@ export function TreeBuilderPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      printTreeAsPdf(layout, title, theme);
-                      setExportOpen(false);
-                    }}
+                    onClick={() => handleExport('PDF')}
                     className="w-full flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold hover:bg-[var(--bg-subtle)] cursor-pointer"
                   >
                     <Printer className="h-3.5 w-3.5 text-amber-400" />
@@ -444,46 +437,36 @@ export function TreeBuilderPage() {
               )}
             </div>
 
-            {user ? (
-              <>
-                <button
-                  type="button"
-                  onClick={handleCreateNewTree}
-                  className="glass-pill inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-bold hover:border-[var(--border-strong)] cursor-pointer"
-                  title="Yangi shajara yaratish"
-                >
-                  <Plus className="h-3.5 w-3.5 text-emerald-400" />
-                  <span className="hidden lg:inline">Yangi</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={logout}
-                  className="glass-pill inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--text-muted)] hover:text-rose-400 cursor-pointer"
-                  title="Chiqish"
-                >
-                  <LogOut className="h-3.5 w-3.5" />
-                </button>
-              </>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={handleResetDemo}
-                  className="glass-pill inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--text-muted)] hover:text-[var(--accent-emerald)] cursor-pointer"
-                  title="Namuna daraxtni tiklash"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                </button>
-                <Link
-                  to="/login"
-                  className="glass-pill rounded-full px-3 py-1.5 text-xs font-bold text-[var(--accent-emerald)] hover:border-[var(--border-strong)]"
-                >
-                  Saqlash (Kirish)
-                </Link>
-              </>
+            <button
+              type="button"
+              onClick={handleCreateNewTree}
+              className="glass-pill inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-bold hover:border-[var(--border-strong)] cursor-pointer"
+              title="Yangi shajara yaratish"
+            >
+              <Plus className="h-3.5 w-3.5 text-emerald-400" />
+              <span className="hidden lg:inline">Yangi</span>
+            </button>
+
+            {user?.role === 'admin' && (
+              <Link
+                to="/admin"
+                className="inline-flex items-center gap-1 rounded-full border border-amber-400/35 bg-amber-500/15 px-3 py-1.5 text-xs font-extrabold text-amber-400 hover:brightness-110 transition"
+              >
+                <ShieldCheck className="h-3.5 w-3.5" />
+                <span className="hidden lg:inline">Admin</span>
+              </Link>
             )}
 
             <ThemeToggle />
+
+            <button
+              type="button"
+              onClick={logout}
+              className="glass-pill inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--text-muted)] hover:text-rose-400 cursor-pointer"
+              title="Chiqish"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+            </button>
           </div>
         </div>
       </header>

@@ -1,14 +1,16 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { ApiUnavailableError, apiRequest } from '@/shared/lib/api';
-import type { AuthUser } from '@/shared/types/shajara';
+import { appendLocalActivity } from '@/shared/lib/activityClient';
+import type { AuthUser, UserRole } from '@/shared/types/shajara';
 
 export type StorageBackendMode = 'server' | 'local';
 
-interface LocalUserEntry {
+export interface LocalUserEntry {
   id: string;
   name: string;
   email: string;
   password: string;
+  role: UserRole;
   createdAt: string;
 }
 
@@ -21,14 +23,28 @@ interface AuthContextValue {
   logout: () => Promise<void>;
 }
 
-const LOCAL_USERS_KEY = 'shajara_local_users_v1';
+export const LOCAL_USERS_KEY = 'shajara_local_users_v1';
 const LOCAL_SESSION_KEY = 'shajara_local_session_v1';
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-function readLocalUsers(): LocalUserEntry[] {
+export function readLocalUsers(): LocalUserEntry[] {
   try {
-    return JSON.parse(localStorage.getItem(LOCAL_USERS_KEY) || '[]') as LocalUserEntry[];
+    const parsed = JSON.parse(localStorage.getItem(LOCAL_USERS_KEY) || '[]') as LocalUserEntry[];
+    if (!parsed.some((u) => u.role === 'admin')) {
+      const seeded: LocalUserEntry = {
+        id: 'local-admin-1',
+        name: 'Bosh Admin',
+        email: 'admin@shajara.uz',
+        password: 'admin12345',
+        role: 'admin',
+        createdAt: new Date().toISOString(),
+      };
+      const next = [seeded, ...parsed];
+      localStorage.setItem(LOCAL_USERS_KEY, JSON.stringify(next));
+      return next;
+    }
+    return parsed;
   } catch {
     return [];
   }
@@ -61,6 +77,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (!active) return;
         if (err instanceof ApiUnavailableError) {
           setBackendMode('local');
+          readLocalUsers();
           setUser(readLocalSession());
         } else {
           setBackendMode('server');
@@ -79,8 +96,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const cleanEmail = email.trim().toLowerCase();
     const match = readLocalUsers().find((u) => u.email === cleanEmail && u.password === password);
     if (!match) throw new Error('Email yoki parol noto‘g‘ri.');
-    const sessionUser: AuthUser = { id: match.id, name: match.name, email: match.email, createdAt: match.createdAt };
+    const sessionUser: AuthUser = {
+      id: match.id,
+      name: match.name,
+      email: match.email,
+      role: match.role || 'user',
+      createdAt: match.createdAt,
+    };
     localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(sessionUser));
+    appendLocalActivity(sessionUser, 'LOGIN', '', 'Tizimga kirdi');
     setUser(sessionUser);
     return sessionUser;
   };
@@ -101,11 +125,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       name: cleanName,
       email: cleanEmail,
       password,
+      role: 'user',
       createdAt: new Date().toISOString(),
     };
     localStorage.setItem(LOCAL_USERS_KEY, JSON.stringify([...users, created]));
-    const sessionUser: AuthUser = { id: created.id, name: created.name, email: created.email, createdAt: created.createdAt };
+    const sessionUser: AuthUser = {
+      id: created.id,
+      name: created.name,
+      email: created.email,
+      role: 'user',
+      createdAt: created.createdAt,
+    };
     localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(sessionUser));
+    appendLocalActivity(sessionUser, 'REGISTER', `${cleanName.split(/\s+/)[0]} oilasi shajarasi`, 'Yangi hisob ro‘yxatdan o‘tdi');
     setUser(sessionUser);
     return sessionUser;
   };
@@ -149,6 +181,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const logout = async () => {
     if (backendMode === 'server') {
       await apiRequest('/api/auth/logout', { method: 'POST' }).catch(() => undefined);
+    } else if (user) {
+      appendLocalActivity(user, 'LOGOUT', '', 'Tizimdan chiqdi');
     }
     localStorage.removeItem(LOCAL_SESSION_KEY);
     setUser(null);

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Sparkles } from 'lucide-react';
 import { useApp } from '@/shared/lib/AppContext';
+import { useAuth } from '@/features/auth/AuthContext';
 
 interface DemoNode {
   id: string;
@@ -27,6 +28,7 @@ const DEMO_NODES: DemoNode[] = [
 
 export function HeroInteractiveTree() {
   const { t } = useApp();
+  const { user } = useAuth();
   const [selectedId, setSelectedId] = useState<string>('self');
 
   const activeNode = DEMO_NODES.find((n) => n.id === selectedId) || DEMO_NODES[4];
@@ -54,7 +56,7 @@ export function HeroInteractiveTree() {
           <p className="text-[11px] text-[var(--text-muted)] mt-0.5">{t.hero.previewHint}</p>
         </div>
         <Link
-          to="/builder"
+          to={user ? '/builder' : '/login'}
           className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-soft)] px-3 py-1.5 text-xs font-bold text-[var(--accent-emerald)] border border-[var(--border-strong)] hover:brightness-110 transition"
         >
           Editor

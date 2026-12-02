@@ -61,6 +61,15 @@ export function LandingPage() {
             <ThemeToggle />
             {user ? (
               <div className="flex items-center gap-2">
+                {user.role === 'admin' && (
+                  <Link
+                    to="/admin"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/35 bg-amber-500/15 px-3.5 py-2 text-xs font-extrabold text-amber-400 hover:brightness-110 transition"
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                    Admin
+                  </Link>
+                )}
                 <Link
                   to="/builder"
                   className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-emerald-400 to-emerald-600 px-4 py-2 text-xs font-extrabold text-slate-950 shadow-md shadow-emerald-500/20 hover:brightness-105 transition"
@@ -127,18 +136,18 @@ export function LandingPage() {
             </div>
             <div className="flex gap-2 pt-2">
               <Link
-                to="/login"
+                to={user ? '/builder' : '/login'}
                 onClick={() => setMobileMenuOpen(false)}
                 className="flex-1 text-center glass-pill rounded-xl py-2.5 text-xs font-bold"
               >
-                {t.nav.login}
+                {user ? t.nav.openBuilder : t.nav.login}
               </Link>
               <Link
-                to="/builder"
+                to={user?.role === 'admin' ? '/admin' : user ? '/builder' : '/register'}
                 onClick={() => setMobileMenuOpen(false)}
                 className="flex-1 text-center rounded-xl bg-emerald-500 py-2.5 text-xs font-extrabold text-slate-950"
               >
-                {t.nav.tryDemo}
+                {user?.role === 'admin' ? 'Admin Panel' : t.nav.register}
               </Link>
             </div>
           </div>
@@ -168,7 +177,7 @@ export function LandingPage() {
 
               <div className="mt-7 flex flex-wrap items-center gap-3.5">
                 <Link
-                  to="/builder"
+                  to={user ? '/builder' : '/login'}
                   className="inline-flex items-center justify-center gap-2 rounded-full bg-gradient-to-r from-emerald-400 to-emerald-600 px-6 py-3.5 text-sm font-extrabold text-slate-950 shadow-xl shadow-emerald-500/25 transition hover:-translate-y-0.5 hover:brightness-105"
                 >
                   {t.hero.primaryCta}
@@ -268,7 +277,7 @@ export function LandingPage() {
               <p className="mt-3 text-sm sm:text-base leading-relaxed text-[var(--text-secondary)]">{t.heritage.desc}</p>
               <div className="mt-6">
                 <Link
-                  to="/builder"
+                  to={user ? '/builder' : '/login'}
                   className="inline-flex items-center gap-2 text-sm font-extrabold text-[var(--accent-emerald)] hover:underline"
                 >
                   {t.hero.primaryCta}

@@ -64,7 +64,11 @@ export function TreeCanvas({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [centerTrigger, layout.orientation, layout.width, layout.height]);
 
+  const prevSelectedRef = useRef<string | undefined>(selectedId);
+
   useEffect(() => {
+    if (prevSelectedRef.current === selectedId) return;
+    prevSelectedRef.current = selectedId;
     if (!selectedId || !layout.nodes[selectedId] || !containerRef.current) return;
     const el = containerRef.current;
     const rect = el.getBoundingClientRect();
