@@ -6,7 +6,7 @@ import { hashPassword } from './auth.mjs';
 
 /**
  * Initialize SQLite database, run lightweight migrations, seed default admin if missing,
- * and return repository helpers for users, sessions, trees, and activity logs.
+ * and return repository helpers for users, sessions, and trees.
  */
 export function openDatabase(dbPath = path.join(process.cwd(), 'server', 'data', 'shajara.db')) {
   if (dbPath !== ':memory:') {
@@ -39,31 +39,32 @@ export function openDatabase(dbPath = path.join(process.cwd(), 'server', 'data',
       user_id TEXT NOT NULL,
       title TEXT NOT NULL,
       data_json TEXT NOT NULL,
+      export_count INTEGER NOT NULL DEFAULT 0,
+      last_export_format TEXT,
+      last_exported_at TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     );
 
-    CREATE TABLE IF NOT EXISTS activity_logs (
-      id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL,
-      user_name TEXT NOT NULL,
-      user_email TEXT NOT NULL,
-      action TEXT NOT NULL,
-      target_title TEXT,
-      details TEXT,
-      created_at TEXT NOT NULL
-    );
-
     CREATE INDEX IF NOT EXISTS idx_trees_user_id ON trees(user_id);
     CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
-    CREATE INDEX IF NOT EXISTS idx_activity_created ON activity_logs(created_at DESC);
   `);
 
-  // Safe migration for pre-existing DB files created before `role` column existed
-  const cols = db.prepare('PRAGMA table_info(users)').all();
-  if (!cols.some((c) => c.name === 'role')) {
+  // Safe migrations for existing DB files
+  const userCols = db.prepare('PRAGMA table_info(users)').all();
+  if (!userCols.some((c) => c.name === 'role')) {
     db.exec("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'");
+  }
+  const treeCols = db.prepare('PRAGMA table_info(trees)').all();
+  if (!treeCols.some((c) => c.name === 'export_count')) {
+    db.exec('ALTER TABLE trees ADD COLUMN export_count INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!treeCols.some((c) => c.name === 'last_export_format')) {
+    db.exec('ALTER TABLE trees ADD COLUMN last_export_format TEXT');
+  }
+  if (!treeCols.some((c) => c.name === 'last_exported_at')) {
+    db.exec('ALTER TABLE trees ADD COLUMN last_exported_at TEXT');
   }
 
   // Seed default admin account if no admin exists yet
@@ -107,32 +108,28 @@ export function openDatabase(dbPath = path.join(process.cwd(), 'server', 'data',
     deleteSession: db.prepare('DELETE FROM sessions WHERE token = ?'),
     purgeExpiredSessions: db.prepare('DELETE FROM sessions WHERE expires_at < ?'),
     listTrees: db.prepare(
-      'SELECT id, title, data_json, created_at, updated_at FROM trees WHERE user_id = ? ORDER BY updated_at DESC',
+      'SELECT id, title, data_json, export_count, last_export_format, last_exported_at, created_at, updated_at FROM trees WHERE user_id = ? ORDER BY updated_at DESC',
     ),
     getTree: db.prepare(
-      'SELECT id, user_id, title, data_json, created_at, updated_at FROM trees WHERE id = ? AND user_id = ?',
+      'SELECT id, user_id, title, data_json, export_count, last_export_format, last_exported_at, created_at, updated_at FROM trees WHERE id = ? AND user_id = ?',
     ),
     insertTree: db.prepare(
-      'INSERT INTO trees (id, user_id, title, data_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+      'INSERT INTO trees (id, user_id, title, data_json, export_count, created_at, updated_at) VALUES (?, ?, ?, ?, 0, ?, ?)',
     ),
     updateTree: db.prepare(
       'UPDATE trees SET title = ?, data_json = ?, updated_at = ? WHERE id = ? AND user_id = ?',
     ),
-    deleteTree: db.prepare('DELETE FROM trees WHERE id = ? AND user_id = ?'),
-    insertActivity: db.prepare(
-      'INSERT INTO activity_logs (id, user_id, user_name, user_email, action, target_title, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    recordExport: db.prepare(
+      'UPDATE trees SET export_count = export_count + 1, last_export_format = ?, last_exported_at = ? WHERE id = ? AND user_id = ?',
     ),
+    deleteTree: db.prepare('DELETE FROM trees WHERE id = ? AND user_id = ?'),
     listAllUsers: db.prepare('SELECT id, name, email, role, created_at FROM users ORDER BY created_at DESC'),
     listAllTrees: db.prepare(`
-      SELECT t.id, t.user_id, u.name as owner_name, u.email as owner_email, t.title, t.data_json, t.updated_at
+      SELECT t.id, t.user_id, u.name as owner_name, u.email as owner_email, t.title, t.data_json, t.export_count, t.last_export_format, t.last_exported_at, t.updated_at
       FROM trees t
       JOIN users u ON u.id = t.user_id
       ORDER BY t.updated_at DESC
     `),
-    listActivities: db.prepare(
-      'SELECT id, user_id, user_name, user_email, action, target_title, details, created_at FROM activity_logs ORDER BY created_at DESC LIMIT 250',
-    ),
-    countActivities: db.prepare('SELECT COUNT(*) as cnt FROM activity_logs'),
   };
 
   return {
@@ -187,7 +184,16 @@ export function openDatabase(dbPath = path.join(process.cwd(), 'server', 'data',
     createTree({ id, userId, title, data }) {
       const now = new Date().toISOString();
       stmt.insertTree.run(id, userId, title, JSON.stringify(data), now, now);
-      return { id, title, data, createdAt: now, updatedAt: now };
+      return {
+        id,
+        title,
+        data,
+        exportCount: 0,
+        lastExportFormat: null,
+        lastExportedAt: null,
+        createdAt: now,
+        updatedAt: now,
+      };
     },
     updateTree({ id, userId, title, data }) {
       const now = new Date().toISOString();
@@ -195,38 +201,19 @@ export function openDatabase(dbPath = path.join(process.cwd(), 'server', 'data',
       if (result.changes === 0) return null;
       return this.getTree(id, userId);
     },
+    recordTreeExport({ id, userId, format }) {
+      const now = new Date().toISOString();
+      const result = stmt.recordExport.run(format, now, id, userId);
+      if (result.changes === 0) return null;
+      return this.getTree(id, userId);
+    },
     deleteTree(id, userId) {
       const result = stmt.deleteTree.run(id, userId);
       return result.changes > 0;
     },
-    logActivity({ userId, userName, userEmail, action, targetTitle = '', details = '' }) {
-      const entry = {
-        id: crypto.randomUUID(),
-        userId,
-        userName,
-        userEmail,
-        action,
-        targetTitle,
-        details,
-        createdAt: new Date().toISOString(),
-      };
-      stmt.insertActivity.run(
-        entry.id,
-        entry.userId,
-        entry.userName,
-        entry.userEmail,
-        entry.action,
-        entry.targetTitle,
-        entry.details,
-        entry.createdAt,
-      );
-      return entry;
-    },
     getAdminOverview() {
       const rawUsers = stmt.listAllUsers.all();
       const rawTrees = stmt.listAllTrees.all();
-      const rawActivities = stmt.listActivities.all();
-      const totalActRow = stmt.countActivities.get();
 
       const trees = rawTrees.map((row) => {
         const data = JSON.parse(row.data_json);
@@ -240,21 +227,24 @@ export function openDatabase(dbPath = path.join(process.cwd(), 'server', 'data',
           title: row.title,
           memberCount,
           unionCount,
+          exportCount: row.export_count || 0,
+          lastExportFormat: row.last_export_format || null,
+          lastExportedAt: row.last_exported_at || null,
           updatedAt: row.updated_at,
           data,
         };
       });
 
-      const lastActiveByUser = new Map();
-      for (const act of rawActivities) {
-        if (!lastActiveByUser.has(act.user_id)) {
-          lastActiveByUser.set(act.user_id, act.created_at);
-        }
-      }
-
       const users = rawUsers.map((u) => {
         const userTrees = trees.filter((t) => t.userId === u.id);
         const memberCount = userTrees.reduce((sum, t) => sum + t.memberCount, 0);
+        const exportCount = userTrees.reduce((sum, t) => sum + t.exportCount, 0);
+        const lastExportedAt =
+          userTrees
+            .map((t) => t.lastExportedAt)
+            .filter(Boolean)
+            .sort()
+            .at(-1) || null;
         return {
           id: u.id,
           name: u.name,
@@ -263,33 +253,23 @@ export function openDatabase(dbPath = path.join(process.cwd(), 'server', 'data',
           createdAt: u.created_at,
           treeCount: userTrees.length,
           memberCount,
-          lastActiveAt: lastActiveByUser.get(u.id) || null,
+          exportCount,
+          lastExportedAt,
         };
       });
 
-      const activities = rawActivities.map((a) => ({
-        id: a.id,
-        userId: a.user_id,
-        userName: a.user_name,
-        userEmail: a.user_email,
-        action: a.action,
-        targetTitle: a.target_title || '',
-        details: a.details || '',
-        createdAt: a.created_at,
-      }));
-
       const totalMembers = trees.reduce((sum, t) => sum + t.memberCount, 0);
+      const totalExports = trees.reduce((sum, t) => sum + t.exportCount, 0);
 
       return {
         stats: {
           totalUsers: users.length,
           totalTrees: trees.length,
           totalMembers,
-          totalActivities: totalActRow?.cnt ?? activities.length,
+          totalExports,
         },
         users,
         trees,
-        activities,
       };
     },
   };
@@ -300,6 +280,9 @@ function mapTreeRow(row) {
     id: row.id,
     title: row.title,
     data: JSON.parse(row.data_json),
+    exportCount: row.export_count || 0,
+    lastExportFormat: row.last_export_format || null,
+    lastExportedAt: row.last_exported_at || null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };

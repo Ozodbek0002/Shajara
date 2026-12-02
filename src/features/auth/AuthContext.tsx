@@ -1,6 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { ApiUnavailableError, apiRequest } from '@/shared/lib/api';
-import { appendLocalActivity } from '@/shared/lib/activityClient';
 import type { AuthUser, UserRole } from '@/shared/types/shajara';
 
 export type StorageBackendMode = 'server' | 'local';
@@ -104,7 +103,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       createdAt: match.createdAt,
     };
     localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(sessionUser));
-    appendLocalActivity(sessionUser, 'LOGIN', '', 'Tizimga kirdi');
     setUser(sessionUser);
     return sessionUser;
   };
@@ -137,7 +135,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       createdAt: created.createdAt,
     };
     localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(sessionUser));
-    appendLocalActivity(sessionUser, 'REGISTER', `${cleanName.split(/\s+/)[0]} oilasi shajarasi`, 'Yangi hisob ro‘yxatdan o‘tdi');
     setUser(sessionUser);
     return sessionUser;
   };
@@ -181,8 +178,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const logout = async () => {
     if (backendMode === 'server') {
       await apiRequest('/api/auth/logout', { method: 'POST' }).catch(() => undefined);
-    } else if (user) {
-      appendLocalActivity(user, 'LOGOUT', '', 'Tizimdan chiqdi');
     }
     localStorage.removeItem(LOCAL_SESSION_KEY);
     setUser(null);

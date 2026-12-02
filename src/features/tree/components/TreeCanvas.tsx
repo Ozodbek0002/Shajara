@@ -56,8 +56,12 @@ export function TreeCanvas({
     const bottomReserve = 72;
     const availW = Math.max(300, rect.width - 48);
     const availH = Math.max(240, rect.height - topReserve - bottomReserve);
-    const fitScale = Math.min(0.95, Math.max(0.45, Math.min(availW / layout.width, availH / layout.height)));
-    const nextX = (rect.width - layout.width * fitScale) / 2;
+    const fitScale = Math.min(0.95, Math.max(0.25, Math.min(availW / layout.width, availH / layout.height)));
+    const focusNode = focusRootId ? layout.nodes[focusRootId] : undefined;
+    const nextX =
+      layout.width * fitScale <= availW || !focusNode
+        ? (rect.width - layout.width * fitScale) / 2
+        : rect.width / 2 - (focusNode.x + focusNode.width / 2) * fitScale;
     const nextY = topReserve + Math.max(0, (availH - layout.height * fitScale) / 2);
     setScale(Number(fitScale.toFixed(2)));
     setPan({ x: nextX, y: nextY });
@@ -91,11 +95,17 @@ export function TreeCanvas({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId]);
 
-  const handleWheel = (e: React.WheelEvent) => {
-    e.preventDefault();
-    const delta = e.deltaY < 0 ? 0.08 : -0.08;
-    setScale((prev) => Math.min(1.85, Math.max(0.35, Number((prev + delta).toFixed(2)))));
-  };
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? 0.08 : -0.08;
+      setScale((prev) => Math.min(1.85, Math.max(0.25, Number((prev + delta).toFixed(2)))));
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
 
   const handlePointerDown = (e: React.PointerEvent) => {
     if ((e.target as HTMLElement).closest('[data-person-card="true"], [data-marriage-pill="true"]')) return;
@@ -127,11 +137,10 @@ export function TreeCanvas({
   return (
     <div
       ref={containerRef}
-      onWheel={handleWheel}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
-      className="relative flex-1 overflow-hidden canvas-dots bg-[var(--bg-canvas)] cursor-grab active:cursor-grabbing select-none"
+      className="relative flex-1 min-w-0 overflow-hidden canvas-dots bg-[var(--bg-canvas)] cursor-grab active:cursor-grabbing select-none"
     >
       <div
         style={{
@@ -272,7 +281,7 @@ export function TreeCanvas({
                   }`}
                 >
                   <span className="opacity-70">{i + 1}.</span>
-                  <span>{step.person.firstName}</span>
+                  <span>{step.person.firstName || 'Nomsiz'}</span>
                 </button>
               ))}
             </div>
@@ -309,7 +318,7 @@ export function TreeCanvas({
         <div className="pointer-events-auto glass-panel inline-flex items-center gap-1 rounded-full p-1.5">
           <button
             type="button"
-            onClick={() => setScale((s) => Math.max(0.35, Number((s - 0.12).toFixed(2))))}
+            onClick={() => setScale((s) => Math.max(0.25, Number((s - 0.12).toFixed(2))))}
             className="flex h-8 w-8 items-center justify-center rounded-full hover:bg-[var(--bg-subtle)] cursor-pointer"
             title="Kichiklashtirish"
           >

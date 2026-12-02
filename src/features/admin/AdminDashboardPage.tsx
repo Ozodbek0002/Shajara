@@ -4,49 +4,35 @@ import {
   ShieldCheck,
   Users,
   GitFork,
-  Activity,
+  Download,
   Search,
-  Eye,
-  X,
   LogOut,
   RefreshCw,
   UserCog,
   ArrowRight,
+  ArrowDownUp,
+  ArrowLeftRight,
+  Compass,
 } from 'lucide-react';
 import { LOCAL_USERS_KEY, readLocalUsers, useAuth } from '@/features/auth/AuthContext';
 import { apiRequest } from '@/shared/lib/api';
-import { readLocalActivities } from '@/shared/lib/activityClient';
 import { computeTreeLayout } from '@/features/tree/lib/layoutEngine';
 import { computeYettiPusht } from '@/features/tree/lib/yettiPusht';
+import { findPartnerUnions } from '@/features/tree/lib/treeMutations';
 import { TreeCanvas } from '@/features/tree/components/TreeCanvas';
+import { MemberDrawer } from '@/features/tree/components/MemberDrawer';
 import { Logo } from '@/shared/ui/Logo';
 import { ThemeToggle } from '@/shared/ui/Controls';
 import type {
-  ActivityAction,
   AdminOverviewResponse,
   AdminTreeSummary,
   AdminUserSummary,
+  LayoutOrientation,
   ShajaraTreeRecord,
 } from '@/shared/types/shajara';
 
-type AdminTab = 'activities' | 'users' | 'trees';
-
-const ACTION_META: Record<ActivityAction, { label: string; color: string }> = {
-  REGISTER: { label: 'Ro‘yxatdan o‘tdi', color: 'bg-emerald-500/15 text-emerald-400 border-emerald-400/30' },
-  LOGIN: { label: 'Tizimga kirdi', color: 'bg-sky-500/15 text-sky-400 border-sky-400/30' },
-  LOGOUT: { label: 'Chiqdi', color: 'bg-slate-500/15 text-slate-400 border-slate-400/30' },
-  CREATE_TREE: { label: 'Yangi shajara', color: 'bg-teal-500/15 text-teal-400 border-teal-400/30' },
-  UPDATE_TREE: { label: 'Shajara saqlandi', color: 'bg-emerald-500/15 text-emerald-300 border-emerald-400/25' },
-  DELETE_TREE: { label: 'Shajara o‘chirildi', color: 'bg-rose-500/15 text-rose-400 border-rose-400/30' },
-  ADD_MEMBER: { label: 'A’zo qo‘shdi', color: 'bg-amber-500/15 text-amber-400 border-amber-400/30' },
-  UPDATE_MEMBER: { label: 'Profil tahriri', color: 'bg-indigo-500/15 text-indigo-400 border-indigo-400/30' },
-  DELETE_MEMBER: { label: 'A’zo o‘chirdi', color: 'bg-rose-500/15 text-rose-400 border-rose-400/30' },
-  EXPORT_TREE: { label: 'Eksport qildi', color: 'bg-violet-500/15 text-violet-400 border-violet-400/30' },
-};
-
 function buildLocalOverview(): AdminOverviewResponse {
   const localUsers = readLocalUsers();
-  const activities = readLocalActivities();
   const trees: AdminTreeSummary[] = [];
 
   for (const u of localUsers) {
@@ -62,18 +48,27 @@ function buildLocalOverview(): AdminOverviewResponse {
           title: tr.title,
           memberCount: Object.keys(tr.data?.people || {}).length,
           unionCount: Object.keys(tr.data?.unions || {}).length,
+          exportCount: tr.exportCount || 0,
+          lastExportFormat: tr.lastExportFormat || null,
+          lastExportedAt: tr.lastExportedAt || null,
           updatedAt: tr.updatedAt,
           data: tr.data,
         });
       }
     } catch {
-      // ignore corrupted local entry
+      // ignore invalid local entry
     }
   }
 
   const users: AdminUserSummary[] = localUsers.map((u) => {
     const userTrees = trees.filter((t) => t.userId === u.id);
-    const lastAct = activities.find((a) => a.userId === u.id);
+    const exportCount = userTrees.reduce((sum, t) => sum + t.exportCount, 0);
+    const lastExportedAt =
+      userTrees
+        .map((t) => t.lastExportedAt)
+        .filter(Boolean)
+        .sort()
+        .at(-1) || null;
     return {
       id: u.id,
       name: u.name,
@@ -82,7 +77,8 @@ function buildLocalOverview(): AdminOverviewResponse {
       createdAt: u.createdAt,
       treeCount: userTrees.length,
       memberCount: userTrees.reduce((sum, t) => sum + t.memberCount, 0),
-      lastActiveAt: lastAct?.createdAt || null,
+      exportCount,
+      lastExportedAt,
     };
   });
 
@@ -91,11 +87,10 @@ function buildLocalOverview(): AdminOverviewResponse {
       totalUsers: users.length,
       totalTrees: trees.length,
       totalMembers: trees.reduce((sum, t) => sum + t.memberCount, 0),
-      totalActivities: activities.length,
+      totalExports: trees.reduce((sum, t) => sum + t.exportCount, 0),
     },
     users,
     trees,
-    activities,
   };
 }
 
@@ -115,23 +110,31 @@ function formatTime(iso?: string | null) {
 
 export function AdminDashboardPage() {
   const { user, backendMode, logout } = useAuth();
-  const [tab, setTab] = useState<AdminTab>('activities');
   const [overview, setOverview] = useState<AdminOverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
-  const [actionFilter, setActionFilter] = useState<string>('ALL');
-  const [previewTree, setPreviewTree] = useState<AdminTreeSummary | null>(null);
+
+  const [selectedTreeId, setSelectedTreeId] = useState<string>('');
+  const [selectedPersonId, setSelectedPersonId] = useState<string | undefined>(undefined);
+  const [orientation, setOrientation] = useState<LayoutOrientation>('vertical');
+  const [focusMode, setFocusMode] = useState(false);
+  const [centerTrigger, setCenterTrigger] = useState(0);
 
   const loadOverview = async () => {
     setLoading(true);
     setError('');
     try {
-      if (backendMode === 'local') {
-        setOverview(buildLocalOverview());
-      } else {
-        const res = await apiRequest<AdminOverviewResponse>('/api/admin/overview');
-        setOverview(res);
+      const data =
+        backendMode === 'local'
+          ? buildLocalOverview()
+          : await apiRequest<AdminOverviewResponse>('/api/admin/overview');
+      setOverview(data);
+      if (data.trees.length > 0 && !data.trees.some((t) => t.id === selectedTreeId)) {
+        const preferred = data.trees.find((t) => t.exportCount > 0) || data.trees[0];
+        setSelectedTreeId(preferred.id);
+        setSelectedPersonId(undefined);
+        setCenterTrigger((c) => c + 1);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Admin ma’lumotlarini yuklashda xatolik');
@@ -141,7 +144,7 @@ export function AdminDashboardPage() {
   };
 
   useEffect(() => {
-    loadOverview();
+    void loadOverview();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [backendMode]);
 
@@ -161,53 +164,93 @@ export function AdminDashboardPage() {
     await loadOverview();
   };
 
-  const filteredActivities = useMemo(() => {
-    if (!overview) return [];
-    const q = search.trim().toLowerCase();
-    return overview.activities.filter((act) => {
-      if (actionFilter !== 'ALL' && act.action !== actionFilter) return false;
-      if (!q) return true;
-      return `${act.userName} ${act.userEmail} ${act.targetTitle || ''} ${act.details || ''}`
-        .toLowerCase()
-        .includes(q);
-    });
-  }, [overview, search, actionFilter]);
-
   const filteredUsers = useMemo(() => {
     if (!overview) return [];
     const q = search.trim().toLowerCase();
     if (!q) return overview.users;
-    return overview.users.filter((u) => `${u.name} ${u.email}`.toLowerCase().includes(q));
+    return overview.users.filter((u) => {
+      const userTrees = overview.trees.filter((t) => t.userId === u.id);
+      const treeTitles = userTrees.map((t) => t.title).join(' ');
+      return `${u.name} ${u.email} ${treeTitles}`.toLowerCase().includes(q);
+    });
   }, [overview, search]);
 
-  const filteredTrees = useMemo(() => {
-    if (!overview) return [];
-    const q = search.trim().toLowerCase();
-    if (!q) return overview.trees;
-    return overview.trees.filter((t) => `${t.title} ${t.ownerName} ${t.ownerEmail}`.toLowerCase().includes(q));
-  }, [overview, search]);
-
-  const previewLayout = useMemo(
-    () => (previewTree ? computeTreeLayout(previewTree.data, 'vertical') : null),
-    [previewTree],
+  const activeTree = useMemo(
+    () => overview?.trees.find((t) => t.id === selectedTreeId) || overview?.trees[0] || null,
+    [overview, selectedTreeId],
   );
-  const previewPusht = useMemo(() => {
-    if (!previewTree) return null;
-    const focus = previewTree.data.rootFocusId || Object.keys(previewTree.data.people)[0];
-    return computeYettiPusht(previewTree.data, focus);
-  }, [previewTree]);
+
+  const activeLayout = useMemo(
+    () => (activeTree ? computeTreeLayout(activeTree.data, orientation) : null),
+    [activeTree, orientation],
+  );
+
+  const focusAnchorId = activeTree
+    ? activeTree.data.rootFocusId || selectedPersonId || Object.keys(activeTree.data.people)[0]
+    : undefined;
+
+  const { steps: yettiPushtSteps, lineagePersonIds, lineageUnionIds } = useMemo(
+    () =>
+      activeTree
+        ? computeYettiPusht(activeTree.data, focusAnchorId)
+        : { steps: [], lineagePersonIds: new Set<string>(), lineageUnionIds: new Set<string>() },
+    [activeTree, focusAnchorId],
+  );
+
+  const selectedPerson =
+    activeTree && selectedPersonId ? activeTree.data.people[selectedPersonId] || null : null;
+
+  const selectedPartnerUnions = useMemo(() => {
+    if (!activeTree || !selectedPerson) return [];
+    return findPartnerUnions(activeTree.data, selectedPerson.id)
+      .filter((u) => Boolean(u.partner1Id && u.partner2Id))
+      .map((u) => {
+        const partnerId = u.partner1Id === selectedPerson.id ? u.partner2Id : u.partner1Id;
+        return {
+          union: u,
+          partner: partnerId ? activeTree.data.people[partnerId] : undefined,
+        };
+      });
+  }, [activeTree, selectedPerson]);
+
+  const handleSelectTree = (tree: AdminTreeSummary) => {
+    setSelectedTreeId(tree.id);
+    setSelectedPersonId(undefined);
+    setCenterTrigger((c) => c + 1);
+  };
 
   return (
-    <div className="min-h-screen bg-archival-mesh flex flex-col">
+    <div className="h-screen flex flex-col overflow-hidden bg-[var(--bg-canvas)]">
       {/* Header */}
-      <header className="sticky top-0 z-40 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] backdrop-blur-xl px-4 sm:px-6 py-3">
-        <div className="mx-auto max-w-6xl flex flex-wrap items-center justify-between gap-3">
+      <header className="no-print z-40 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] backdrop-blur-xl px-4 sm:px-6 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <Logo size="sm" />
             <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 border border-amber-400/35 px-3 py-1 text-xs font-extrabold text-amber-400">
               <ShieldCheck className="h-3.5 w-3.5" />
               Admin Panel
             </span>
+
+            <div className="hidden lg:flex items-center gap-2 ml-2">
+              {[
+                { label: 'Userlar', value: overview?.stats.totalUsers ?? 0, icon: Users, cls: 'text-emerald-400' },
+                { label: 'Shajaralar', value: overview?.stats.totalTrees ?? 0, icon: GitFork, cls: 'text-teal-400' },
+                { label: 'A’zolar', value: overview?.stats.totalMembers ?? 0, icon: UserCog, cls: 'text-sky-400' },
+                { label: 'Eksportlar', value: overview?.stats.totalExports ?? 0, icon: Download, cls: 'text-amber-400' },
+              ].map((stat) => {
+                const Icon = stat.icon;
+                return (
+                  <span
+                    key={stat.label}
+                    className="glass-pill inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold"
+                  >
+                    <Icon className={`h-3.5 w-3.5 ${stat.cls}`} />
+                    <span className="text-[var(--text-muted)]">{stat.label}:</span>
+                    <span className="font-extrabold">{stat.value}</span>
+                  </span>
+                );
+              })}
+            </div>
           </div>
 
           <div className="flex items-center gap-2">
@@ -223,7 +266,7 @@ export function AdminDashboardPage() {
               to="/builder"
               className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-emerald-400 to-emerald-600 px-3.5 py-1.5 text-xs font-extrabold text-slate-950"
             >
-              Muharrirga o‘tish
+              O‘z shajaram
               <ArrowRight className="h-3.5 w-3.5" />
             </Link>
             <ThemeToggle />
@@ -239,271 +282,207 @@ export function AdminDashboardPage() {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 sm:px-6 py-7 space-y-6">
-        {error && (
-          <div className="rounded-2xl border border-rose-500/35 bg-rose-500/10 px-4 py-3 text-sm text-rose-400">
-            {error}
-          </div>
-        )}
+      {error && (
+        <div className="mx-4 mt-3 rounded-2xl border border-rose-500/35 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-400">
+          {error}
+        </div>
+      )}
 
-        {/* Bento KPI Summary */}
-        <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          {[
-            { label: 'Jami foydalanuvchilar', value: overview?.stats.totalUsers ?? 0, icon: Users, accent: 'text-emerald-400' },
-            { label: 'Yaratilgan shajaralar', value: overview?.stats.totalTrees ?? 0, icon: GitFork, accent: 'text-teal-400' },
-            { label: 'Jami oila a’zolari', value: overview?.stats.totalMembers ?? 0, icon: UserCog, accent: 'text-amber-400' },
-            { label: 'Qayd etilgan harakatlar', value: overview?.stats.totalActivities ?? 0, icon: Activity, accent: 'text-sky-400' },
-          ].map((card) => {
-            const Icon = card.icon;
-            return (
-              <div key={card.label} className="glass-panel rounded-3xl p-5 flex items-center justify-between gap-3">
-                <div>
-                  <div className="text-xs font-semibold text-[var(--text-muted)]">{card.label}</div>
-                  <div className={`mt-1 text-2xl sm:text-3xl font-extrabold ${card.accent}`}>{card.value}</div>
-                </div>
-                <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-hairline)]">
-                  <Icon className={`h-5 w-5 ${card.accent}`} />
-                </div>
-              </div>
-            );
-          })}
-        </section>
-
-        {/* Filter & Tabs Bar */}
-        <section className="glass-panel rounded-3xl p-4 sm:p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="inline-flex rounded-2xl bg-[var(--bg-subtle)] p-1 border border-[var(--border-hairline)]">
-              {[
-                { id: 'activities', label: 'Harakatlar jurnali', icon: Activity },
-                { id: 'users', label: 'Foydalanuvchilar', icon: Users },
-                { id: 'trees', label: 'Barcha shajaralar', icon: GitFork },
-              ].map((item) => {
-                const Icon = item.icon;
-                const active = tab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setTab(item.id as AdminTab)}
-                    className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold transition cursor-pointer ${
-                      active
-                        ? 'bg-emerald-500 text-slate-950 shadow-sm'
-                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                    }`}
-                  >
-                    <Icon className="h-3.5 w-3.5" />
-                    {item.label}
-                  </button>
-                );
-              })}
+      {/* Main Split Workspace: Left Users + Exported/Saved Trees | Right Exact Visual Tree */}
+      <div className="flex flex-1 min-h-0 flex-col lg:flex-row overflow-hidden">
+        {/* Left Sidebar: Users and their Trees */}
+        <aside className="w-full lg:w-[360px] shrink-0 border-b lg:border-b-0 lg:border-r border-[var(--border-hairline)] bg-[var(--bg-surface)] backdrop-blur-xl flex flex-col max-h-[42vh] lg:max-h-none">
+          <div className="p-4 border-b border-[var(--border-hairline)] space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-extrabold">Foydalanuvchilar va Shajaralar</h2>
+              <span className="text-[11px] font-semibold text-[var(--text-muted)]">
+                {filteredUsers.length} ta hisob
+              </span>
             </div>
-
-            <div className="relative w-full sm:w-72">
-              <Search className="h-4 w-4 text-[var(--text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <div className="relative">
+              <Search className="h-3.5 w-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Ism, email yoki shajara qidirish..."
-                className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] pl-9 pr-3.5 py-2 text-xs outline-none focus:border-emerald-400"
+                placeholder="Ism, email yoki shajara nomi..."
+                className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] pl-8 pr-3 py-2 text-xs outline-none focus:border-emerald-400"
               />
             </div>
           </div>
 
-          {tab === 'activities' && (
-            <div className="space-y-3">
-              <div className="flex flex-wrap gap-1.5">
-                {(['ALL', 'REGISTER', 'LOGIN', 'CREATE_TREE', 'ADD_MEMBER', 'UPDATE_TREE', 'DELETE_MEMBER', 'EXPORT_TREE'] as const).map(
-                  (code) => (
-                    <button
-                      key={code}
-                      type="button"
-                      onClick={() => setActionFilter(code)}
-                      className={`rounded-full px-3 py-1 text-[11px] font-bold border transition cursor-pointer ${
-                        actionFilter === code
-                          ? 'bg-emerald-500/20 border-emerald-400 text-[var(--accent-emerald)]'
-                          : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]'
-                      }`}
-                    >
-                      {code === 'ALL' ? 'Barchasi' : ACTION_META[code].label}
-                    </button>
-                  ),
-                )}
-              </div>
-
-              <div className="divide-y divide-[var(--border-hairline)] rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)]/60 overflow-hidden">
-                {filteredActivities.length === 0 ? (
-                  <div className="p-8 text-center text-sm text-[var(--text-muted)]">
-                    Hozircha harakatlar qayd etilmagan.
-                  </div>
-                ) : (
-                  filteredActivities.map((act) => {
-                    const meta = ACTION_META[act.action] || {
-                      label: act.action,
-                      color: 'bg-slate-500/15 text-slate-300 border-slate-400/30',
-                    };
-                    return (
-                      <div key={act.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs">
-                        <div className="flex items-center gap-3 min-w-0">
-                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-[11px] font-extrabold text-emerald-400">
-                            {act.userName[0]?.toUpperCase() || '?'}
-                          </span>
-                          <div className="min-w-0">
-                            <div className="font-bold text-[var(--text-primary)] truncate">
-                              {act.userName}{' '}
-                              <span className="font-normal text-[var(--text-muted)]">({act.userEmail})</span>
-                            </div>
-                            <div className="text-[11px] text-[var(--text-secondary)] truncate">
-                              {act.targetTitle ? <span className="font-semibold">{act.targetTitle} — </span> : null}
-                              {act.details}
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-2.5 shrink-0">
-                          <span className={`rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold ${meta.color}`}>
-                            {meta.label}
-                          </span>
-                          <span className="text-[11px] text-[var(--text-muted)]">{formatTime(act.createdAt)}</span>
-                        </div>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            </div>
-          )}
-
-          {tab === 'users' && (
-            <div className="overflow-x-auto rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)]/60">
-              <table className="w-full text-left text-xs">
-                <thead className="border-b border-[var(--border-hairline)] text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
-                  <tr>
-                    <th className="px-4 py-3">Foydalanuvchi</th>
-                    <th className="px-4 py-3">Rol</th>
-                    <th className="px-4 py-3">Shajaralar</th>
-                    <th className="px-4 py-3">A’zolar</th>
-                    <th className="px-4 py-3">Oxirgi faollik</th>
-                    <th className="px-4 py-3 text-right">Boshqaruv</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border-hairline)]">
-                  {filteredUsers.map((u) => (
-                    <tr key={u.id} className="hover:bg-[var(--bg-subtle)]">
-                      <td className="px-4 py-3">
-                        <div className="font-bold text-[var(--text-primary)]">{u.name}</div>
-                        <div className="text-[11px] text-[var(--text-muted)]">{u.email}</div>
-                      </td>
-                      <td className="px-4 py-3">
-                        <span
-                          className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold border ${
-                            u.role === 'admin'
-                              ? 'bg-amber-500/15 text-amber-400 border-amber-400/35'
-                              : 'bg-emerald-500/10 text-emerald-400 border-emerald-400/25'
-                          }`}
-                        >
-                          {u.role === 'admin' ? 'Admin' : 'Foydalanuvchi'}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 font-bold">{u.treeCount}</td>
-                      <td className="px-4 py-3 font-bold">{u.memberCount}</td>
-                      <td className="px-4 py-3 text-[var(--text-muted)]">{formatTime(u.lastActiveAt || u.createdAt)}</td>
-                      <td className="px-4 py-3 text-right">
-                        {u.id !== user?.id ? (
-                          <button
-                            type="button"
-                            onClick={() => handleToggleRole(u)}
-                            className="glass-pill rounded-full px-3 py-1 text-[11px] font-bold hover:border-[var(--border-strong)] cursor-pointer"
-                          >
-                            {u.role === 'admin' ? 'User qilish' : 'Admin qilish'}
-                          </button>
-                        ) : (
-                          <span className="text-[11px] text-[var(--text-muted)]">Joriy hisob</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          {tab === 'trees' && (
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {filteredTrees.length === 0 ? (
-                <div className="col-span-full p-8 text-center text-sm text-[var(--text-muted)]">
-                  Shajaralar topilmadi.
-                </div>
-              ) : (
-                filteredTrees.map((tr) => (
+          <div className="flex-1 overflow-y-auto p-3 space-y-3">
+            {filteredUsers.length === 0 ? (
+              <div className="p-6 text-center text-xs text-[var(--text-muted)]">Foydalanuvchilar topilmadi.</div>
+            ) : (
+              filteredUsers.map((u) => {
+                const userTrees = (overview?.trees || []).filter((t) => t.userId === u.id);
+                return (
                   <div
-                    key={tr.id}
-                    className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)]/70 p-4 flex flex-col justify-between gap-4"
+                    key={u.id}
+                    className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)]/70 p-3.5 space-y-2.5"
                   >
-                    <div>
-                      <div className="flex items-start justify-between gap-2">
-                        <h3 className="text-sm font-extrabold">{tr.title}</h3>
-                        <span className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent-emerald)]">
-                          {tr.memberCount} a’zo
-                        </span>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate text-xs font-extrabold text-[var(--text-primary)]">{u.name}</span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[9.5px] font-extrabold border ${
+                              u.role === 'admin'
+                                ? 'bg-amber-500/15 text-amber-400 border-amber-400/35'
+                                : 'bg-emerald-500/10 text-emerald-400 border-emerald-400/25'
+                            }`}
+                          >
+                            {u.role === 'admin' ? 'Admin' : 'User'}
+                          </span>
+                        </div>
+                        <div className="truncate text-[11px] text-[var(--text-muted)]">{u.email}</div>
                       </div>
-                      <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                        Egasi: <span className="font-semibold">{tr.ownerName}</span> ({tr.ownerEmail})
-                      </p>
-                      <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
-                        Yangilangan: {formatTime(tr.updatedAt)}
-                      </p>
+
+                      {u.id !== user?.id && (
+                        <button
+                          type="button"
+                          onClick={() => handleToggleRole(u)}
+                          className="glass-pill shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold hover:border-[var(--border-strong)] cursor-pointer"
+                        >
+                          {u.role === 'admin' ? 'User qilish' : 'Admin qilish'}
+                        </button>
+                      )}
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setPreviewTree(tr)}
-                      className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-hairline)] py-2 text-xs font-extrabold hover:border-[var(--border-strong)] hover:text-[var(--accent-emerald)] transition cursor-pointer"
-                    >
-                      <Eye className="h-3.5 w-3.5" />
-                      Daraxtni ko‘rish
-                    </button>
+
+                    {userTrees.length === 0 ? (
+                      <div className="rounded-xl bg-[var(--bg-subtle)] px-3 py-2 text-[11px] text-[var(--text-muted)]">
+                        Hali shajara tuzilmagan
+                      </div>
+                    ) : (
+                      <div className="space-y-1.5">
+                        {userTrees.map((tr) => {
+                          const isSelected = activeTree?.id === tr.id;
+                          return (
+                            <button
+                              key={tr.id}
+                              type="button"
+                              onClick={() => handleSelectTree(tr)}
+                              className={`w-full text-left rounded-xl p-2.5 transition border cursor-pointer ${
+                                isSelected
+                                  ? 'bg-emerald-500/15 border-emerald-400 shadow-sm'
+                                  : 'bg-[var(--bg-subtle)] border-transparent hover:border-[var(--border-strong)]'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="truncate text-xs font-extrabold text-[var(--text-primary)]">
+                                  {tr.title}
+                                </span>
+                                <span className="shrink-0 text-[10px] font-bold text-[var(--accent-emerald)]">
+                                  {tr.memberCount} a’zo
+                                </span>
+                              </div>
+                              <div className="mt-1 flex flex-wrap items-center justify-between gap-1 text-[10px] text-[var(--text-muted)]">
+                                <span>Yangilandi: {formatTime(tr.updatedAt)}</span>
+                                {tr.exportCount > 0 ? (
+                                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 border border-amber-400/30 px-2 py-0.5 font-extrabold text-amber-400">
+                                    <Download className="h-2.5 w-2.5" />
+                                    {tr.lastExportFormat || 'Eksport'} ({tr.exportCount})
+                                  </span>
+                                ) : (
+                                  <span>Bazadagi holat</span>
+                                )}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
-                ))
-              )}
+                );
+              })
+            )}
+          </div>
+        </aside>
+
+        {/* Right Canvas Area: Exact User-Matching Visual Tree View */}
+        <section className="flex-1 flex flex-col min-w-0 min-h-0">
+          {activeTree && activeLayout ? (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <h3 className="truncate text-sm font-extrabold">{activeTree.title}</h3>
+                    {activeTree.exportCount > 0 && (
+                      <span className="rounded-full bg-amber-500/15 border border-amber-400/35 px-2.5 py-0.5 text-[10px] font-extrabold text-amber-400">
+                        Eksport: {activeTree.lastExportFormat} • {formatTime(activeTree.lastExportedAt)}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-[var(--text-muted)]">
+                    Egasi: <span className="font-semibold">{activeTree.ownerName}</span> ({activeTree.ownerEmail}) •{' '}
+                    {activeTree.memberCount} ta a’zo
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setOrientation((o) => (o === 'vertical' ? 'horizontal' : 'vertical'))}
+                    className="glass-pill inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold cursor-pointer"
+                  >
+                    {orientation === 'vertical' ? (
+                      <ArrowDownUp className="h-3.5 w-3.5 text-emerald-400" />
+                    ) : (
+                      <ArrowLeftRight className="h-3.5 w-3.5 text-emerald-400" />
+                    )}
+                    {orientation === 'vertical' ? 'Vertikal' : 'Gorizontal'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFocusMode((f) => !f)}
+                    className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold border cursor-pointer ${
+                      focusMode
+                        ? 'bg-emerald-500 text-slate-950 border-emerald-400'
+                        : 'glass-pill text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    <Compass className="h-3.5 w-3.5" />
+                    Fokus
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-1 min-h-0 overflow-hidden">
+                <TreeCanvas
+                  layout={activeLayout}
+                  selectedId={selectedPersonId || activeTree.data.rootFocusId}
+                  focusRootId={activeTree.data.rootFocusId}
+                  focusMode={focusMode}
+                  lineagePersonIds={lineagePersonIds}
+                  lineageUnionIds={lineageUnionIds}
+                  yettiPushtSteps={yettiPushtSteps}
+                  onSelectPerson={(id) => setSelectedPersonId(id)}
+                  onAddRelative={() => undefined}
+                  centerTrigger={centerTrigger}
+                />
+
+                <MemberDrawer
+                  person={selectedPerson}
+                  canDelete={false}
+                  readOnly
+                  isFocusRoot={selectedPerson?.id === activeTree.data.rootFocusId}
+                  partnerUnions={selectedPartnerUnions}
+                  onClose={() => setSelectedPersonId(undefined)}
+                  onUpdate={() => undefined}
+                  onAddRelative={() => undefined}
+                  onSetFocusRoot={() => undefined}
+                  onDelete={() => undefined}
+                />
+              </div>
+            </>
+          ) : (
+            <div className="flex-1 flex items-center justify-center p-8 text-sm text-[var(--text-muted)]">
+              Ko‘rish uchun chap ro‘yxatdan foydalanuvchi shajarasini tanlang.
             </div>
           )}
         </section>
-      </main>
-
-      {/* Read-only Live Tree Inspector Modal */}
-      {previewTree && previewLayout && previewPusht && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-          <div className="glass-panel w-full max-w-5xl h-[80vh] rounded-3xl overflow-hidden flex flex-col">
-            <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-5 py-3">
-              <div>
-                <div className="text-sm font-extrabold">{previewTree.title}</div>
-                <div className="text-xs text-[var(--text-muted)]">
-                  {previewTree.ownerName} ({previewTree.ownerEmail}) • {previewTree.memberCount} ta a’zo
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setPreviewTree(null)}
-                className="glass-pill flex h-8 w-8 items-center justify-center rounded-full cursor-pointer"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <TreeCanvas
-              layout={previewLayout}
-              selectedId={previewTree.data.rootFocusId}
-              focusRootId={previewTree.data.rootFocusId}
-              focusMode={false}
-              lineagePersonIds={previewPusht.lineagePersonIds}
-              lineageUnionIds={previewPusht.lineageUnionIds}
-              yettiPushtSteps={previewPusht.steps}
-              onSelectPerson={() => undefined}
-              onAddRelative={() => undefined}
-              centerTrigger={1}
-            />
-          </div>
-        </div>
-      )}
+      </div>
     </div>
   );
 }

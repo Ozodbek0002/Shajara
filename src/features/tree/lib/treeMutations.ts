@@ -28,7 +28,6 @@ export function addRelative(
   const nextPeople = { ...tree.people };
   const nextUnions = { ...tree.unions };
   const newId = makeId('p');
-  const lastName = anchor.lastName || 'Oilaviy';
   const currentYear = String(new Date().getFullYear());
 
   const defaultGender =
@@ -42,18 +41,10 @@ export function addRelative(
             : 'M'
           : 'M';
 
-  const defaultFirstName: Record<RelativeRole, string> = {
-    father: 'Yangi Ota',
-    mother: 'Yangi Ona',
-    spouse: anchor.gender === 'M' ? 'Yangi Turmush o‘rtoq' : 'Yangi Juft',
-    child: 'Yangi Farzand',
-    sibling: 'Yangi Aka/Uka',
-  };
-
   const newPerson: Person = {
     id: newId,
-    firstName: defaultFirstName[role],
-    lastName,
+    firstName: '',
+    lastName: '',
     gender: defaultGender,
     isAlive: role !== 'father' && role !== 'mother',
   };
@@ -138,8 +129,8 @@ export function addRelative(
       const parentId = makeId('p');
       nextPeople[parentId] = {
         id: parentId,
-        firstName: 'Ota',
-        lastName,
+        firstName: '',
+        lastName: '',
         gender: 'M',
         isAlive: true,
       };

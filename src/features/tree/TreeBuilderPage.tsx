@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Search,
   Download,
+  Upload,
   Compass,
   ArrowDownUp,
   ArrowLeftRight,
@@ -11,6 +12,7 @@ import {
   LogOut,
   FileImage,
   FileCode2,
+  FileJson,
   Printer,
   ShieldCheck,
 } from 'lucide-react';
@@ -18,8 +20,14 @@ import { useApp } from '@/shared/lib/AppContext';
 import { useAuth } from '@/features/auth/AuthContext';
 import { SAMPLE_SHARAJA_TREE } from '@/shared/lib/sampleTree';
 import { apiRequest } from '@/shared/lib/api';
-import { logClientActivity } from '@/shared/lib/activityClient';
-import type { LayoutOrientation, Person, RelativeRole, ShajaraTreeData, ShajaraTreeRecord } from '@/shared/types/shajara';
+import type {
+  ExportFormat,
+  LayoutOrientation,
+  Person,
+  RelativeRole,
+  ShajaraTreeData,
+  ShajaraTreeRecord,
+} from '@/shared/types/shajara';
 import { computeTreeLayout } from '@/features/tree/lib/layoutEngine';
 import { computeYettiPusht } from '@/features/tree/lib/yettiPusht';
 import {
@@ -29,7 +37,13 @@ import {
   updatePerson,
   updateUnionMarriageYear,
 } from '@/features/tree/lib/treeMutations';
-import { downloadPng, downloadSvg, printTreeAsPdf } from '@/features/tree/lib/exportTree';
+import {
+  downloadPng,
+  downloadShajaraJson,
+  downloadSvg,
+  parseImportedShajaraJson,
+  printTreeAsPdf,
+} from '@/features/tree/lib/exportTree';
 import { Logo } from '@/shared/ui/Logo';
 import { ThemeToggle } from '@/shared/ui/Controls';
 import { TreeCanvas } from '@/features/tree/components/TreeCanvas';
@@ -51,9 +65,11 @@ export function TreeBuilderPage() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [saveState, setSaveState] = useState<'saved' | 'saving'>('saved');
+  const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [centerTrigger, setCenterTrigger] = useState(0);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const importInputRef = useRef<HTMLInputElement>(null);
   const saveTimerRef = useRef<number | null>(null);
 
   const localUserTreesKey = user ? `shajara_local_trees_${user.id}` : '';
@@ -82,6 +98,9 @@ export function TreeBuilderPage() {
         id: `local-tree-${Date.now().toString(36)}`,
         title: `${user.name.split(/\s+/)[0]} oilasi shajarasi`,
         data: SAMPLE_SHARAJA_TREE,
+        exportCount: 0,
+        lastExportFormat: null,
+        lastExportedAt: null,
         createdAt: now,
         updatedAt: now,
       };
@@ -126,7 +145,12 @@ export function TreeBuilderPage() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  const persistTree = (nextTitle: string, nextData: ShajaraTreeData) => {
+  const showNotice = (type: 'ok' | 'err', text: string) => {
+    setNotice({ type, text });
+    window.setTimeout(() => setNotice(null), 3500);
+  };
+
+  const persistTree = (nextTitle: string, nextData: ShajaraTreeData, immediate = false) => {
     if (!user || !activeTreeId) return;
     setSaveState('saving');
     if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
@@ -140,11 +164,11 @@ export function TreeBuilderPage() {
         localStorage.setItem(localUserTreesKey, JSON.stringify(updated));
         return updated;
       });
-      saveTimerRef.current = window.setTimeout(() => setSaveState('saved'), 180);
+      saveTimerRef.current = window.setTimeout(() => setSaveState('saved'), 120);
       return;
     }
 
-    saveTimerRef.current = window.setTimeout(async () => {
+    const doSave = async () => {
       try {
         await apiRequest(`/api/trees/${encodeURIComponent(activeTreeId)}`, {
           method: 'PUT',
@@ -156,17 +180,23 @@ export function TreeBuilderPage() {
       } finally {
         setSaveState('saved');
       }
-    }, 350);
+    };
+
+    if (immediate) {
+      void doSave();
+    } else {
+      saveTimerRef.current = window.setTimeout(() => void doSave(), 300);
+    }
   };
 
-  const applyTreeChange = (nextData: ShajaraTreeData, nextTitle = title) => {
+  const applyTreeChange = (nextData: ShajaraTreeData, nextTitle = title, immediate = false) => {
     setTreeData(nextData);
-    persistTree(nextTitle, nextData);
+    persistTree(nextTitle, nextData, immediate);
   };
 
   const layout = useMemo(() => computeTreeLayout(treeData, orientation), [treeData, orientation]);
 
-  const focusAnchorId = selectedId || treeData.rootFocusId || Object.keys(treeData.people)[0];
+  const focusAnchorId = treeData.rootFocusId || selectedId || Object.keys(treeData.people)[0];
   const { steps: yettiPushtSteps, lineagePersonIds, lineageUnionIds } = useMemo(
     () => computeYettiPusht(treeData, focusAnchorId),
     [treeData, focusAnchorId],
@@ -177,7 +207,7 @@ export function TreeBuilderPage() {
   const selectedPartnerUnions = useMemo(() => {
     if (!selectedPerson) return [];
     return findPartnerUnions(treeData, selectedPerson.id)
-      .filter((u) => Boolean(u.partner2Id))
+      .filter((u) => Boolean(u.partner1Id && u.partner2Id))
       .map((u) => {
         const partnerId = u.partner1Id === selectedPerson.id ? u.partner2Id : u.partner1Id;
         return {
@@ -195,17 +225,9 @@ export function TreeBuilderPage() {
   }, [treeData.people, searchQuery]);
 
   const handleAddRelative = (personId: string, role: RelativeRole) => {
-    const anchor = treeData.people[personId];
     const { nextTree, newPersonId } = addRelative(treeData, personId, role);
     applyTreeChange(nextTree);
     setSelectedId(newPersonId);
-    logClientActivity(
-      backendMode,
-      user,
-      'ADD_MEMBER',
-      title,
-      `${anchor?.firstName || 'Shaxs'} ga qarindosh qo‘shdi (${role})`,
-    );
   };
 
   const handleUpdatePerson = (personId: string, patch: Partial<Person>) => {
@@ -217,19 +239,9 @@ export function TreeBuilderPage() {
   };
 
   const handleDeletePerson = (personId: string) => {
-    const removed = treeData.people[personId];
     const nextTree = deletePerson(treeData, personId);
     applyTreeChange(nextTree);
     setSelectedId(nextTree.rootFocusId || Object.keys(nextTree.people)[0]);
-    if (removed) {
-      logClientActivity(
-        backendMode,
-        user,
-        'DELETE_MEMBER',
-        title,
-        `${removed.firstName} ${removed.lastName} daraxtdan o‘chirildi`,
-      );
-    }
   };
 
   const handleCreateNewTree = async () => {
@@ -253,6 +265,9 @@ export function TreeBuilderPage() {
         id: `local-tree-${Date.now().toString(36)}`,
         title: 'Yangi shajara',
         data: starter,
+        exportCount: 0,
+        lastExportFormat: null,
+        lastExportedAt: null,
         createdAt: now,
         updatedAt: now,
       };
@@ -266,7 +281,6 @@ export function TreeBuilderPage() {
       setTreeData(created.data);
       setSelectedId('p-root');
       setCenterTrigger((c) => c + 1);
-      logClientActivity(backendMode, user, 'CREATE_TREE', created.title, 'Yangi shajara yaratildi');
       return;
     }
     const res = await apiRequest<{ tree: ShajaraTreeRecord }>('/api/trees', {
@@ -281,12 +295,56 @@ export function TreeBuilderPage() {
     setCenterTrigger((c) => c + 1);
   };
 
-  const handleExport = (format: 'PNG' | 'SVG' | 'PDF') => {
+  const handleExport = (format: ExportFormat) => {
     if (format === 'PNG') downloadPng(layout, title, theme);
     if (format === 'SVG') downloadSvg(layout, title, theme);
     if (format === 'PDF') printTreeAsPdf(layout, title, theme);
+    if (format === 'JSON') downloadShajaraJson(treeData, title);
     setExportOpen(false);
-    logClientActivity(backendMode, user, 'EXPORT_TREE', title, `Shajara ${format} formatda eksport qilindi`);
+
+    if (!activeTreeId) return;
+    if (backendMode === 'local') {
+      const now = new Date().toISOString();
+      setTrees((prev) => {
+        const next = prev.map((tr) =>
+          tr.id === activeTreeId
+            ? {
+                ...tr,
+                exportCount: (tr.exportCount || 0) + 1,
+                lastExportFormat: format,
+                lastExportedAt: now,
+              }
+            : tr,
+        );
+        localStorage.setItem(localUserTreesKey, JSON.stringify(next));
+        return next;
+      });
+      return;
+    }
+
+    apiRequest<{ tree: ShajaraTreeRecord }>(`/api/trees/${encodeURIComponent(activeTreeId)}/export`, {
+      method: 'POST',
+      body: JSON.stringify({ format }),
+    }).catch(() => undefined);
+  };
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    try {
+      const text = await file.text();
+      const imported = parseImportedShajaraJson(text);
+      const nextTitle = imported.title || title;
+      setTitle(nextTitle);
+      applyTreeChange(imported.data, nextTitle, true);
+      setSelectedId(imported.data.rootFocusId || Object.keys(imported.data.people)[0]);
+      setCenterTrigger((c) => c + 1);
+      showNotice('ok', `Import qilindi: ${Object.keys(imported.data.people).length} ta a’zo`);
+    } catch (err) {
+      showNotice('err', err instanceof Error ? err.message : 'Faylni import qilishda xatolik');
+    }
   };
 
   return (
@@ -420,6 +478,24 @@ export function TreeBuilderPage() {
               <span className="hidden md:inline">Fokus</span>
             </button>
 
+            {/* Import JSON button */}
+            <input
+              ref={importInputRef}
+              type="file"
+              accept=".json,.shajara.json,application/json"
+              onChange={handleImportFile}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => importInputRef.current?.click()}
+              className="glass-pill inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold hover:border-[var(--border-strong)] cursor-pointer"
+              title="Eksport qilingan .shajara.json faylini qayta import qilish"
+            >
+              <Upload className="h-3.5 w-3.5 text-sky-400" />
+              <span className="hidden sm:inline">Import</span>
+            </button>
+
             {/* Export Dropdown */}
             <div className="relative">
               <button
@@ -431,7 +507,18 @@ export function TreeBuilderPage() {
                 Eksport
               </button>
               {exportOpen && (
-                <div className="absolute right-0 mt-2 w-48 rounded-2xl glass-panel p-1.5 z-50 space-y-1">
+                <div className="absolute right-0 mt-2 w-56 rounded-2xl glass-panel p-1.5 z-50 space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => handleExport('JSON')}
+                    className="w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs font-bold hover:bg-[var(--bg-subtle)] cursor-pointer"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <FileJson className="h-3.5 w-3.5 text-sky-400" />
+                      Shajara fayli (.json)
+                    </span>
+                    <span className="text-[10px] text-[var(--accent-emerald)]">Import uchun</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => handleExport('PNG')}
@@ -493,6 +580,18 @@ export function TreeBuilderPage() {
           </div>
         </div>
       </header>
+
+      {notice && (
+        <div
+          className={`fixed top-16 left-1/2 -translate-x-1/2 z-50 rounded-full px-4 py-2 text-xs font-extrabold shadow-xl border ${
+            notice.type === 'ok'
+              ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300 backdrop-blur-md'
+              : 'bg-rose-500/20 border-rose-400 text-rose-300 backdrop-blur-md'
+          }`}
+        >
+          {notice.text}
+        </div>
+      )}
 
       {/* Workspace */}
       <div className="flex flex-1 min-h-0 overflow-hidden">

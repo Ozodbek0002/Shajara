@@ -1,4 +1,4 @@
-import type { LayoutOrientation, Person, ShajaraTreeData } from '@/shared/types/shajara';
+import type { LayoutOrientation, Person, ShajaraTreeData } from '../../../shared/types/shajara';
 
 export interface PositionedPerson {
   person: Person;
@@ -44,7 +44,7 @@ interface LayoutUnit {
   unionId?: string;
   childrenUnitIds: string[];
   width: number;
-  x: number; // left offset along generation axis (horizontal in vertical mode)
+  x: number;
   subtreeWidth: number;
 }
 
@@ -68,8 +68,35 @@ const DIMS = {
 } as const;
 
 /**
- * Compute an overlap-free, multi-generation genealogy layout supporting spouses,
- * multiple children, ancestor additions, and both vertical & horizontal modes.
+ * Trace direct ancestral person IDs upward from the focus person so the owner's
+ * direct lineage can serve as the central spine of the layout.
+ */
+function collectDirectSpinePersonIds(tree: ShajaraTreeData, focusPersonId: string): Set<string> {
+  const spine = new Set<string>();
+  const unions = Object.values(tree.unions);
+  let currentId: string | undefined = focusPersonId;
+
+  while (currentId && !spine.has(currentId) && tree.people[currentId]) {
+    spine.add(currentId);
+    const parentUnion = unions.find((u) => u.childrenIds.includes(currentId!));
+    if (!parentUnion) break;
+
+    const p1 = tree.people[parentUnion.partner1Id];
+    const p2 = parentUnion.partner2Id ? tree.people[parentUnion.partner2Id] : undefined;
+    if (p1 && p1.gender === 'M') {
+      currentId = p1.id;
+    } else if (p2 && p2.gender === 'M') {
+      currentId = p2.id;
+    } else {
+      currentId = p1?.id || p2?.id;
+    }
+  }
+  return spine;
+}
+
+/**
+ * Compute an overlap-free, multi-generation genealogy layout that keeps the
+ * owner's direct lineage centered with siblings balanced symmetrically around it.
  */
 export function computeTreeLayout(
   tree: ShajaraTreeData,
@@ -145,7 +172,6 @@ export function computeTreeLayout(
 
   const cardSpan = orientation === 'vertical' ? cfg.cardW : cfg.cardH;
 
-  // Prefer unions that have partners or children first
   const sortedUnions = [...unions].sort((a, b) => {
     const aScore = (a.partner2Id ? 2 : 0) + a.childrenIds.length;
     const bScore = (b.partner2Id ? 2 : 0) + b.childrenIds.length;
@@ -178,7 +204,6 @@ export function computeTreeLayout(
       if (p2) personToUnit.set(p2.id, uid);
       unionToUnit.set(u.id, uid);
     } else if (!p1Taken && p2 && p2Taken) {
-      // Second spouse for an already-unitized person -> standalone unit connected via union
       const uid = `unit-s-${p1.id}`;
       units.set(uid, {
         id: uid,
@@ -240,7 +265,6 @@ export function computeTreeLayout(
 
   // 3. Wire parent -> child unit hierarchy (avoid duplicate child ownership).
   const hasParentUnit = new Set<string>();
-  const parentOfUnit = new Map<string, string>();
   for (const u of unions) {
     const pUnitId = unionToUnit.get(u.id);
     if (!pUnitId) continue;
@@ -252,22 +276,56 @@ export function computeTreeLayout(
       if (!cUnitId || cUnitId === pUnitId || hasParentUnit.has(cUnitId)) continue;
       pUnit.childrenUnitIds.push(cUnitId);
       hasParentUnit.add(cUnitId);
-      parentOfUnit.set(cUnitId, pUnitId);
     }
   }
 
-  // 4. Compute recursive subtree widths and initial top-down X placement for root trees.
+  // Identify direct-spine units leading to the tree owner (rootFocusId)
+  const spinePersonIds = collectDirectSpinePersonIds(tree, anchorStart);
+  const spineUnitIds = new Set<string>();
+  for (const pid of spinePersonIds) {
+    const uid = personToUnit.get(pid);
+    if (uid) spineUnitIds.add(uid);
+  }
+
+  // 4. Compute recursive subtree widths and symmetrically balance siblings around spine children.
   const visitedWidth = new Set<string>();
   const computeSubtreeWidth = (unitId: string): number => {
-    if (visitedWidth.has(unitId)) return units.get(unitId)?.width ?? cardSpan;
+    if (visitedWidth.has(unitId)) return units.get(unitId)?.subtreeWidth ?? cardSpan;
     visitedWidth.add(unitId);
     const unit = units.get(unitId)!;
     if (unit.childrenUnitIds.length === 0) {
       unit.subtreeWidth = unit.width;
       return unit.subtreeWidth;
     }
+
+    for (const cid of unit.childrenUnitIds) {
+      computeSubtreeWidth(cid);
+    }
+
+    // Balance siblings around the owner's direct-lineage child so the owner stays centered
+    const spineChildId = unit.childrenUnitIds.find((cid) => spineUnitIds.has(cid));
+    if (spineChildId && unit.childrenUnitIds.length > 1) {
+      const others = unit.childrenUnitIds.filter((cid) => cid !== spineChildId);
+      const left: string[] = [];
+      const right: string[] = [];
+      let leftW = 0;
+      let rightW = 0;
+
+      for (const oid of others) {
+        const w = units.get(oid)!.subtreeWidth + cfg.siblingGap;
+        if (leftW <= rightW) {
+          left.push(oid);
+          leftW += w;
+        } else {
+          right.push(oid);
+          rightW += w;
+        }
+      }
+      unit.childrenUnitIds = [...left, spineChildId, ...right];
+    }
+
     const childrenSum =
-      unit.childrenUnitIds.reduce((acc, cid) => acc + computeSubtreeWidth(cid), 0) +
+      unit.childrenUnitIds.reduce((acc, cid) => acc + units.get(cid)!.subtreeWidth, 0) +
       Math.max(0, unit.childrenUnitIds.length - 1) * cfg.siblingGap;
     unit.subtreeWidth = Math.max(unit.width, childrenSum);
     return unit.subtreeWidth;
@@ -304,7 +362,7 @@ export function computeTreeLayout(
     rootCursor += r.subtreeWidth + cfg.siblingGap * 1.5;
   }
 
-  // 5. Row-by-row collision resolution + centering refinement (guarantees 0 overlaps!).
+  // 5. Row-by-row collision resolution + spine-centered parent alignment (guarantees 0 overlaps).
   const unitsByGen = new Map<number, LayoutUnit[]>();
   for (const u of units.values()) {
     const arr = unitsByGen.get(u.gen) || [];
@@ -317,10 +375,20 @@ export function computeTreeLayout(
       const row = unitsByGen.get(g) || [];
       for (const u of row) {
         if (u.childrenUnitIds.length > 0) {
-          const firstChild = units.get(u.childrenUnitIds[0])!;
-          const lastChild = units.get(u.childrenUnitIds[u.childrenUnitIds.length - 1])!;
-          const targetMid = (firstChild.x + (lastChild.x + lastChild.width)) / 2;
-          u.x = targetMid - u.width / 2;
+          const spineChildId = spineUnitIds.has(u.id)
+            ? u.childrenUnitIds.find((cid) => spineUnitIds.has(cid))
+            : undefined;
+          if (spineChildId && units.has(spineChildId)) {
+            // Align spine parent directly above the direct-lineage child unit
+            const sc = units.get(spineChildId)!;
+            const targetMid = sc.x + sc.width / 2;
+            u.x = targetMid - u.width / 2;
+          } else {
+            const firstChild = units.get(u.childrenUnitIds[0])!;
+            const lastChild = units.get(u.childrenUnitIds[u.childrenUnitIds.length - 1])!;
+            const targetMid = (firstChild.x + (lastChild.x + lastChild.width)) / 2;
+            u.x = targetMid - u.width / 2;
+          }
         }
       }
       row.sort((a, b) => a.x - b.x);

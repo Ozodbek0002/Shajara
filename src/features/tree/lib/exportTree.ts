@@ -1,5 +1,5 @@
-import type { ThemeMode } from '@/shared/types/shajara';
-import type { TreeLayout } from '@/features/tree/lib/layoutEngine';
+import type { Person, ShajaraTreeData, ThemeMode, Union } from '../../../shared/types/shajara';
+import type { TreeLayout } from './layoutEngine';
 
 function escapeXml(value: string): string {
   return value
@@ -50,7 +50,7 @@ export function buildTreeSvgString(layout: TreeLayout, title: string, theme: The
   const nodesXml = Object.values(layout.nodes)
     .map((n) => {
       const p = n.person;
-      const fullName = escapeXml(`${p.firstName} ${p.lastName}`.trim());
+      const fullName = escapeXml(`${p.firstName} ${p.lastName}`.trim() || 'Ism kiritilmagan');
       const years = escapeXml(
         p.birthYear ? (p.deathYear ? `${p.birthYear}–${p.deathYear}` : `${p.birthYear}–...`) : p.isAlive === false ? 'Xotira' : 'Tirik',
       );
@@ -140,6 +140,104 @@ export function printTreeAsPdf(layout: TreeLayout, title: string, theme: ThemeMo
 <body>${svg}<script>window.onload=function(){setTimeout(function(){window.print();},200);};</script></body>
 </html>`);
   win.document.close();
+}
+
+export function downloadShajaraJson(tree: ShajaraTreeData, title: string) {
+  const payload = {
+    format: 'shajara-v1',
+    exportedAt: new Date().toISOString(),
+    title,
+    data: tree,
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
+  triggerDownload(blob, `${slugify(title)}.shajara.json`);
+}
+
+/**
+ * Parse and sanitize an exported `.shajara.json` (or raw ShajaraTreeData JSON) file.
+ */
+export function parseImportedShajaraJson(rawText: string): { title?: string; data: ShajaraTreeData } {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch {
+    throw new Error('Fayl yaroqli JSON formatida emas.');
+  }
+
+  if (!parsed || typeof parsed !== 'object') {
+    throw new Error('Shajara fayli noto‘g‘ri tuzilgan.');
+  }
+
+  const record = parsed as Record<string, unknown>;
+  const rawTitle = typeof record.title === 'string' && record.title.trim() ? record.title.trim() : undefined;
+  const candidate = (record.data && typeof record.data === 'object' ? record.data : record) as Record<string, unknown>;
+
+  const rawPeople = candidate.people;
+  if (!rawPeople || typeof rawPeople !== 'object' || Array.isArray(rawPeople)) {
+    throw new Error('Shajara faylida "people" ro‘yxati topilmadi.');
+  }
+
+  const people: Record<string, Person> = {};
+  for (const [key, value] of Object.entries(rawPeople as Record<string, unknown>)) {
+    if (!value || typeof value !== 'object') continue;
+    const p = value as Record<string, unknown>;
+    const id = typeof p.id === 'string' && p.id.trim() ? p.id.trim() : key;
+    const firstName = typeof p.firstName === 'string' ? p.firstName.trim() : '';
+    const lastName = typeof p.lastName === 'string' ? p.lastName.trim() : '';
+
+    people[id] = {
+      id,
+      firstName,
+      lastName,
+      gender: p.gender === 'F' ? 'F' : 'M',
+      birthYear: typeof p.birthYear === 'string' ? p.birthYear : undefined,
+      deathYear: typeof p.deathYear === 'string' ? p.deathYear : undefined,
+      birthPlace: typeof p.birthPlace === 'string' ? p.birthPlace : undefined,
+      occupation: typeof p.occupation === 'string' ? p.occupation : undefined,
+      bio: typeof p.bio === 'string' ? p.bio : undefined,
+      avatarUrl: typeof p.avatarUrl === 'string' ? p.avatarUrl : undefined,
+      isAlive: typeof p.isAlive === 'boolean' ? p.isAlive : !p.deathYear,
+    };
+  }
+
+  const personIds = Object.keys(people);
+  if (personIds.length === 0) {
+    throw new Error('Shajara faylida birorta ham shaxs topilmadi.');
+  }
+
+  const unions: Record<string, Union> = {};
+  const rawUnions = candidate.unions;
+  if (rawUnions && typeof rawUnions === 'object' && !Array.isArray(rawUnions)) {
+    for (const [key, value] of Object.entries(rawUnions as Record<string, unknown>)) {
+      if (!value || typeof value !== 'object') continue;
+      const u = value as Record<string, unknown>;
+      const id = typeof u.id === 'string' && u.id.trim() ? u.id.trim() : key;
+      const partner1Id = typeof u.partner1Id === 'string' ? u.partner1Id : '';
+      if (!partner1Id || !people[partner1Id]) continue;
+      const partner2Id =
+        typeof u.partner2Id === 'string' && people[u.partner2Id] ? u.partner2Id : undefined;
+      const childrenIds = Array.isArray(u.childrenIds)
+        ? u.childrenIds.filter((cid): cid is string => typeof cid === 'string' && Boolean(people[cid]))
+        : [];
+      unions[id] = {
+        id,
+        partner1Id,
+        partner2Id,
+        childrenIds,
+        marriageYear: typeof u.marriageYear === 'string' ? u.marriageYear : undefined,
+      };
+    }
+  }
+
+  const rootFocusId =
+    typeof candidate.rootFocusId === 'string' && people[candidate.rootFocusId]
+      ? candidate.rootFocusId
+      : personIds[0];
+
+  return {
+    title: rawTitle,
+    data: { rootFocusId, people, unions },
+  };
 }
 
 function triggerDownload(blob: Blob, filename: string) {

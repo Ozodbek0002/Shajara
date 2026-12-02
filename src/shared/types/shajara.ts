@@ -8,6 +8,8 @@ export type LayoutOrientation = 'vertical' | 'horizontal';
 
 export type UserRole = 'user' | 'admin';
 
+export type ExportFormat = 'PNG' | 'SVG' | 'PDF' | 'JSON';
+
 export interface Person {
   id: string;
   firstName: string;
@@ -40,6 +42,9 @@ export interface ShajaraTreeRecord {
   id: string;
   title: string;
   data: ShajaraTreeData;
+  exportCount?: number;
+  lastExportFormat?: ExportFormat | null;
+  lastExportedAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -54,29 +59,6 @@ export interface AuthUser {
 
 export type RelativeRole = 'father' | 'mother' | 'spouse' | 'child' | 'sibling';
 
-export type ActivityAction =
-  | 'REGISTER'
-  | 'LOGIN'
-  | 'LOGOUT'
-  | 'CREATE_TREE'
-  | 'UPDATE_TREE'
-  | 'DELETE_TREE'
-  | 'ADD_MEMBER'
-  | 'UPDATE_MEMBER'
-  | 'DELETE_MEMBER'
-  | 'EXPORT_TREE';
-
-export interface ActivityLogEntry {
-  id: string;
-  userId: string;
-  userName: string;
-  userEmail: string;
-  action: ActivityAction;
-  targetTitle?: string;
-  details?: string;
-  createdAt: string;
-}
-
 export interface AdminUserSummary {
   id: string;
   name: string;
@@ -85,7 +67,8 @@ export interface AdminUserSummary {
   createdAt: string;
   treeCount: number;
   memberCount: number;
-  lastActiveAt: string | null;
+  exportCount: number;
+  lastExportedAt: string | null;
 }
 
 export interface AdminTreeSummary {
@@ -96,6 +79,9 @@ export interface AdminTreeSummary {
   title: string;
   memberCount: number;
   unionCount: number;
+  exportCount: number;
+  lastExportFormat: string | null;
+  lastExportedAt: string | null;
   updatedAt: string;
   data: ShajaraTreeData;
 }
@@ -105,9 +91,8 @@ export interface AdminOverviewResponse {
     totalUsers: number;
     totalTrees: number;
     totalMembers: number;
-    totalActivities: number;
+    totalExports: number;
   };
   users: AdminUserSummary[];
   trees: AdminTreeSummary[];
-  activities: ActivityLogEntry[];
 }

@@ -25,6 +25,7 @@ export function PersonCard({
 }: PersonCardProps) {
   const { person } = node;
   const fullName = `${person.firstName} ${person.lastName}`.trim();
+  const displayName = fullName || 'Ism kiritilmagan';
   const initials = `${person.firstName[0] || ''}${person.lastName[0] || ''}`.toUpperCase() || '?';
   const yearsText = person.birthYear
     ? person.deathYear
@@ -128,7 +129,13 @@ export function PersonCard({
         )}
 
         <div className="min-w-0 flex-1 leading-tight">
-          <div className="truncate text-[13px] font-extrabold text-[var(--text-primary)]">{fullName}</div>
+          <div
+            className={`truncate text-[13px] font-extrabold ${
+              fullName ? 'text-[var(--text-primary)]' : 'italic text-[var(--text-muted)]'
+            }`}
+          >
+            {displayName}
+          </div>
           <div className="mt-1 text-[11px] font-semibold text-[var(--accent-emerald)]">{yearsText}</div>
           <div className="mt-0.5 truncate text-[10.5px] text-[var(--text-muted)]">
             {person.occupation || person.birthPlace || (isFemale ? 'Ayol' : 'Erkak')}
