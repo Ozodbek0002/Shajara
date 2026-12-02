@@ -13,6 +13,7 @@ import {
   ArrowDownUp,
   ArrowLeftRight,
   Compass,
+  Trash2,
 } from 'lucide-react';
 import { LOCAL_USERS_KEY, readLocalUsers, useAuth } from '@/features/auth/AuthContext';
 import { apiRequest } from '@/shared/lib/api';
@@ -119,6 +120,7 @@ export function AdminDashboardPage() {
   const [selectedPersonId, setSelectedPersonId] = useState<string | undefined>(undefined);
   const [orientation, setOrientation] = useState<LayoutOrientation>('vertical');
   const [focusMode, setFocusMode] = useState(false);
+  const [confirmDeleteTreeId, setConfirmDeleteTreeId] = useState<string | null>(null);
   const [centerTrigger, setCenterTrigger] = useState(0);
 
   const loadOverview = async () => {
@@ -217,6 +219,25 @@ export function AdminDashboardPage() {
     setSelectedTreeId(tree.id);
     setSelectedPersonId(undefined);
     setCenterTrigger((c) => c + 1);
+  };
+
+  const handleDeleteAdminTree = async (tree: AdminTreeSummary) => {
+    if (backendMode === 'local') {
+      const key = `shajara_local_trees_${tree.userId}`;
+      try {
+        const list = JSON.parse(localStorage.getItem(key) || '[]') as ShajaraTreeRecord[];
+        localStorage.setItem(key, JSON.stringify(list.filter((t) => t.id !== tree.id)));
+      } catch {
+        // ignore invalid local entry
+      }
+      setConfirmDeleteTreeId(null);
+      setOverview(buildLocalOverview());
+      return;
+    }
+
+    await apiRequest(`/api/admin/trees/${encodeURIComponent(tree.id)}`, { method: 'DELETE' });
+    setConfirmDeleteTreeId(null);
+    await loadOverview();
   };
 
   return (
@@ -358,37 +379,72 @@ export function AdminDashboardPage() {
                       <div className="space-y-1.5">
                         {userTrees.map((tr) => {
                           const isSelected = activeTree?.id === tr.id;
+                          const isConfirming = confirmDeleteTreeId === tr.id;
                           return (
-                            <button
+                            <div
                               key={tr.id}
-                              type="button"
-                              onClick={() => handleSelectTree(tr)}
-                              className={`w-full text-left rounded-xl p-2.5 transition border cursor-pointer ${
+                              className={`rounded-xl p-2.5 transition border ${
                                 isSelected
                                   ? 'bg-emerald-500/15 border-emerald-400 shadow-sm'
                                   : 'bg-[var(--bg-subtle)] border-transparent hover:border-[var(--border-strong)]'
                               }`}
                             >
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="truncate text-xs font-extrabold text-[var(--text-primary)]">
-                                  {tr.title}
-                                </span>
-                                <span className="shrink-0 text-[10px] font-bold text-[var(--accent-emerald)]">
-                                  {tr.memberCount} a’zo
-                                </span>
-                              </div>
-                              <div className="mt-1 flex flex-wrap items-center justify-between gap-1 text-[10px] text-[var(--text-muted)]">
-                                <span>Yangilandi: {formatTime(tr.updatedAt)}</span>
-                                {tr.exportCount > 0 ? (
-                                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 border border-amber-400/30 px-2 py-0.5 font-extrabold text-amber-400">
-                                    <Download className="h-2.5 w-2.5" />
-                                    {tr.lastExportFormat || 'Eksport'} ({tr.exportCount})
-                                  </span>
+                              <div className="flex items-start justify-between gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => handleSelectTree(tr)}
+                                  className="flex-1 min-w-0 text-left cursor-pointer"
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="truncate text-xs font-extrabold text-[var(--text-primary)]">
+                                      {tr.title}
+                                    </span>
+                                    <span className="shrink-0 text-[10px] font-bold text-[var(--accent-emerald)]">
+                                      {tr.memberCount} a’zo
+                                    </span>
+                                  </div>
+                                  <div className="mt-1 flex flex-wrap items-center justify-between gap-1 text-[10px] text-[var(--text-muted)]">
+                                    <span>Yangilandi: {formatTime(tr.updatedAt)}</span>
+                                    {tr.exportCount > 0 ? (
+                                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 border border-amber-400/30 px-2 py-0.5 font-extrabold text-amber-400">
+                                        <Download className="h-2.5 w-2.5" />
+                                        {tr.lastExportFormat || 'Eksport'} ({tr.exportCount})
+                                      </span>
+                                    ) : (
+                                      <span>Bazadagi holat</span>
+                                    )}
+                                  </div>
+                                </button>
+
+                                {isConfirming ? (
+                                  <div className="flex items-center gap-1 shrink-0 pt-0.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleDeleteAdminTree(tr)}
+                                      className="rounded-lg bg-rose-500 px-2 py-1 text-[10px] font-extrabold text-white cursor-pointer"
+                                    >
+                                      Ha
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteTreeId(null)}
+                                      className="rounded-lg bg-[var(--bg-elevated)] px-2 py-1 text-[10px] font-bold cursor-pointer"
+                                    >
+                                      Yo‘q
+                                    </button>
+                                  </div>
                                 ) : (
-                                  <span>Bazadagi holat</span>
+                                  <button
+                                    type="button"
+                                    title="Shajarani o‘chirish"
+                                    onClick={() => setConfirmDeleteTreeId(tr.id)}
+                                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-rose-500/15 hover:text-rose-400 transition cursor-pointer"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
                                 )}
                               </div>
-                            </button>
+                            </div>
                           );
                         })}
                       </div>

@@ -86,6 +86,33 @@ test('Auth register, login, tree export tracking, and Admin visual overview flow
     assert.equal(overview.trees[0].title, 'Karimovlar shajarasi');
     assert.equal(overview.trees[0].lastExportFormat, 'JSON');
     assert.ok(overview.trees[0].data?.people);
+
+    // User creates a second tree and deletes one
+    const secondTreeRes = await fetch(`${baseUrl}/api/trees`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: userCookie },
+      body: JSON.stringify({ title: 'Vaqtinchalik shajara' }),
+    });
+    assert.equal(secondTreeRes.status, 201);
+    const secondTreeJson = await secondTreeRes.json();
+
+    const userDeleteRes = await fetch(`${baseUrl}/api/trees/${secondTreeJson.tree.id}`, {
+      method: 'DELETE',
+      headers: { Cookie: userCookie },
+    });
+    assert.equal(userDeleteRes.status, 200);
+
+    // Admin deletes remaining tree
+    const adminDeleteRes = await fetch(`${baseUrl}/api/admin/trees/${starterId}`, {
+      method: 'DELETE',
+      headers: { Cookie: adminCookie },
+    });
+    assert.equal(adminDeleteRes.status, 200);
+
+    const overviewAfterDelete = await fetch(`${baseUrl}/api/admin/overview`, {
+      headers: { Cookie: adminCookie },
+    }).then((r) => r.json());
+    assert.equal(overviewAfterDelete.stats.totalTrees, 0);
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }

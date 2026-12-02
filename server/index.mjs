@@ -326,6 +326,12 @@ export function createAppServer({ dbPath, distDir = path.join(process.cwd(), 'di
             }
             return sendJson(res, 200, { user: updatedUser });
           }
+          const adminTreeMatch = pathname.match(/^\/api\/admin\/trees\/([^/]+)$/);
+          if (method === 'DELETE' && adminTreeMatch) {
+            const targetTreeId = decodeURIComponent(adminTreeMatch[1]);
+            const deleted = db.deleteTreeByAdmin(targetTreeId);
+            return deleted ? sendJson(res, 200, { ok: true }) : sendJson(res, 404, { error: 'Shajara topilmadi.' });
+          }
         }
 
         return sendJson(res, 404, { error: 'API endpoint topilmadi.' });

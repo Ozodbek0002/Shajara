@@ -123,6 +123,7 @@ export function openDatabase(dbPath = path.join(process.cwd(), 'server', 'data',
       'UPDATE trees SET export_count = export_count + 1, last_export_format = ?, last_exported_at = ? WHERE id = ? AND user_id = ?',
     ),
     deleteTree: db.prepare('DELETE FROM trees WHERE id = ? AND user_id = ?'),
+    deleteTreeAdmin: db.prepare('DELETE FROM trees WHERE id = ?'),
     listAllUsers: db.prepare('SELECT id, name, email, role, created_at FROM users ORDER BY created_at DESC'),
     listAllTrees: db.prepare(`
       SELECT t.id, t.user_id, u.name as owner_name, u.email as owner_email, t.title, t.data_json, t.export_count, t.last_export_format, t.last_exported_at, t.updated_at
@@ -209,6 +210,10 @@ export function openDatabase(dbPath = path.join(process.cwd(), 'server', 'data',
     },
     deleteTree(id, userId) {
       const result = stmt.deleteTree.run(id, userId);
+      return result.changes > 0;
+    },
+    deleteTreeByAdmin(id) {
+      const result = stmt.deleteTreeAdmin.run(id);
       return result.changes > 0;
     },
     getAdminOverview() {

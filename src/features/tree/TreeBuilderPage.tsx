@@ -15,6 +15,8 @@ import {
   FileJson,
   Printer,
   ShieldCheck,
+  Trash2,
+  ChevronDown,
 } from 'lucide-react';
 import { useApp } from '@/shared/lib/AppContext';
 import { useAuth } from '@/features/auth/AuthContext';
@@ -63,6 +65,8 @@ export function TreeBuilderPage() {
   const [focusMode, setFocusMode] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
+  const [treeMenuOpen, setTreeMenuOpen] = useState(false);
+  const [confirmDeleteTreeId, setConfirmDeleteTreeId] = useState<string | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [saveState, setSaveState] = useState<'saved' | 'saving'>('saved');
   const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
@@ -295,6 +299,30 @@ export function TreeBuilderPage() {
     setCenterTrigger((c) => c + 1);
   };
 
+  const handleDeleteTree = async (targetTreeId: string) => {
+    if (!user || trees.length <= 1) return;
+    const remaining = trees.filter((tr) => tr.id !== targetTreeId);
+    if (remaining.length === 0) return;
+
+    if (backendMode === 'local') {
+      localStorage.setItem(localUserTreesKey, JSON.stringify(remaining));
+    } else {
+      await apiRequest(`/api/trees/${encodeURIComponent(targetTreeId)}`, { method: 'DELETE' });
+    }
+
+    setTrees(remaining);
+    if (activeTreeId === targetTreeId) {
+      const next = remaining[0];
+      setActiveTreeId(next.id);
+      setTitle(next.title);
+      setTreeData(next.data);
+      setSelectedId(next.data.rootFocusId || Object.keys(next.data.people)[0]);
+      setCenterTrigger((c) => c + 1);
+    }
+    setConfirmDeleteTreeId(null);
+    showNotice('ok', 'Shajara o‘chirildi');
+  };
+
   const handleExport = (format: ExportFormat) => {
     if (format === 'PNG') downloadPng(layout, title, theme);
     if (format === 'SVG') downloadSvg(layout, title, theme);
@@ -356,26 +384,100 @@ export function TreeBuilderPage() {
             <Logo size="sm" />
             <div className="hidden sm:block h-6 w-px bg-[var(--border-hairline)]" />
 
-            {trees.length > 1 && (
-              <select
-                value={activeTreeId}
-                onChange={(e) => {
-                  const chosen = trees.find((tr) => tr.id === e.target.value);
-                  if (!chosen) return;
-                  setActiveTreeId(chosen.id);
-                  setTitle(chosen.title);
-                  setTreeData(chosen.data);
-                  setSelectedId(chosen.data.rootFocusId || Object.keys(chosen.data.people)[0]);
-                  setCenterTrigger((c) => c + 1);
-                }}
-                className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 py-1.5 text-xs font-bold outline-none"
-              >
-                {trees.map((tr) => (
-                  <option key={tr.id} value={tr.id} className="bg-slate-900 text-white">
-                    {tr.title}
-                  </option>
-                ))}
-              </select>
+            {trees.length > 0 && (
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTreeMenuOpen((v) => !v);
+                    setConfirmDeleteTreeId(null);
+                  }}
+                  className="glass-pill inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold hover:border-[var(--border-strong)] cursor-pointer"
+                >
+                  <span>Shajaralar ({trees.length})</span>
+                  <ChevronDown className="h-3.5 w-3.5 opacity-70" />
+                </button>
+
+                {treeMenuOpen && (
+                  <div className="absolute left-0 mt-2 w-72 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] shadow-2xl p-2 z-50 space-y-1.5">
+                    <div className="max-h-64 overflow-y-auto space-y-1">
+                      {trees.map((tr) => {
+                        const isActive = tr.id === activeTreeId;
+                        const isConfirming = confirmDeleteTreeId === tr.id;
+                        const count = Object.keys(tr.data?.people || {}).length;
+                        return (
+                          <div
+                            key={tr.id}
+                            className={`flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 transition border ${
+                              isActive
+                                ? 'bg-emerald-500/15 border-emerald-400/50'
+                                : 'border-transparent hover:bg-[var(--bg-subtle)]'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveTreeId(tr.id);
+                                setTitle(tr.title);
+                                setTreeData(tr.data);
+                                setSelectedId(tr.data.rootFocusId || Object.keys(tr.data.people)[0]);
+                                setCenterTrigger((c) => c + 1);
+                                setTreeMenuOpen(false);
+                                setConfirmDeleteTreeId(null);
+                              }}
+                              className="flex-1 min-w-0 text-left cursor-pointer"
+                            >
+                              <div className="truncate text-xs font-extrabold text-[var(--text-primary)]">{tr.title}</div>
+                              <div className="text-[10px] text-[var(--text-muted)]">{count} ta a’zo</div>
+                            </button>
+
+                            {trees.length > 1 &&
+                              (isConfirming ? (
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteTree(tr.id)}
+                                    className="rounded-lg bg-rose-500 px-2 py-1 text-[10px] font-extrabold text-white hover:bg-rose-600 cursor-pointer"
+                                  >
+                                    Ha
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteTreeId(null)}
+                                    className="rounded-lg bg-[var(--bg-subtle)] px-2 py-1 text-[10px] font-bold cursor-pointer"
+                                  >
+                                    Yo‘q
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  title="Shajarani o‘chirish"
+                                  onClick={() => setConfirmDeleteTreeId(tr.id)}
+                                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-rose-500/15 hover:text-rose-400 transition cursor-pointer"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              ))}
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTreeMenuOpen(false);
+                        void handleCreateNewTree();
+                      }}
+                      className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-dashed border-[var(--border-strong)] py-2 text-xs font-extrabold text-[var(--accent-emerald)] hover:bg-[var(--accent-soft)] transition cursor-pointer"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      Yangi shajara qo‘shish
+                    </button>
+                  </div>
+                )}
+              </div>
             )}
 
             <input
@@ -416,7 +518,7 @@ export function TreeBuilderPage() {
               </button>
 
               {searchOpen && (
-                <div className="absolute right-0 mt-2 w-72 rounded-2xl glass-panel p-3 z-50">
+                <div className="absolute right-0 mt-2 w-72 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] shadow-2xl p-3 z-50">
                   <input
                     ref={searchInputRef}
                     type="text"
@@ -507,7 +609,7 @@ export function TreeBuilderPage() {
                 Eksport
               </button>
               {exportOpen && (
-                <div className="absolute right-0 mt-2 w-56 rounded-2xl glass-panel p-1.5 z-50 space-y-1">
+                <div className="absolute right-0 mt-2 w-56 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] shadow-2xl p-1.5 z-50 space-y-1">
                   <button
                     type="button"
                     onClick={() => handleExport('JSON')}
