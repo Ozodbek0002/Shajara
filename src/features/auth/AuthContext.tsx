@@ -1,0 +1,168 @@
+import React, { createContext, useContext, useEffect, useState } from 'react';
+import { ApiUnavailableError, apiRequest } from '@/shared/lib/api';
+import type { AuthUser } from '@/shared/types/shajara';
+
+export type StorageBackendMode = 'server' | 'local';
+
+interface LocalUserEntry {
+  id: string;
+  name: string;
+  email: string;
+  password: string;
+  createdAt: string;
+}
+
+interface AuthContextValue {
+  user: AuthUser | null;
+  loading: boolean;
+  backendMode: StorageBackendMode;
+  login: (email: string, password: string) => Promise<AuthUser>;
+  register: (name: string, email: string, password: string) => Promise<AuthUser>;
+  logout: () => Promise<void>;
+}
+
+const LOCAL_USERS_KEY = 'shajara_local_users_v1';
+const LOCAL_SESSION_KEY = 'shajara_local_session_v1';
+
+const AuthContext = createContext<AuthContextValue | null>(null);
+
+function readLocalUsers(): LocalUserEntry[] {
+  try {
+    return JSON.parse(localStorage.getItem(LOCAL_USERS_KEY) || '[]') as LocalUserEntry[];
+  } catch {
+    return [];
+  }
+}
+
+function readLocalSession(): AuthUser | null {
+  try {
+    const raw = localStorage.getItem(LOCAL_SESSION_KEY);
+    return raw ? (JSON.parse(raw) as AuthUser) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [backendMode, setBackendMode] = useState<StorageBackendMode>('server');
+
+  useEffect(() => {
+    let active = true;
+    apiRequest<{ user: AuthUser }>('/api/auth/me')
+      .then((res) => {
+        if (active) {
+          setBackendMode('server');
+          setUser(res.user);
+        }
+      })
+      .catch((err) => {
+        if (!active) return;
+        if (err instanceof ApiUnavailableError) {
+          setBackendMode('local');
+          setUser(readLocalSession());
+        } else {
+          setBackendMode('server');
+          setUser(null);
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const loginLocal = (email: string, password: string): AuthUser => {
+    const cleanEmail = email.trim().toLowerCase();
+    const match = readLocalUsers().find((u) => u.email === cleanEmail && u.password === password);
+    if (!match) throw new Error('Email yoki parol noto‘g‘ri.');
+    const sessionUser: AuthUser = { id: match.id, name: match.name, email: match.email, createdAt: match.createdAt };
+    localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(sessionUser));
+    setUser(sessionUser);
+    return sessionUser;
+  };
+
+  const registerLocal = (name: string, email: string, password: string): AuthUser => {
+    const cleanName = name.trim();
+    const cleanEmail = email.trim().toLowerCase();
+    if (cleanName.length < 2) throw new Error('Ism kamida 2 ta belgidan iborat bo‘lishi kerak.');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) throw new Error('To‘g‘ri email manzilini kiriting.');
+    if (password.length < 6) throw new Error('Parol kamida 6 ta belgidan iborat bo‘lishi kerak.');
+
+    const users = readLocalUsers();
+    if (users.some((u) => u.email === cleanEmail)) {
+      throw new Error('Bu email allaqachon ro‘yxatdan o‘tgan.');
+    }
+    const created: LocalUserEntry = {
+      id: `local-${Date.now().toString(36)}`,
+      name: cleanName,
+      email: cleanEmail,
+      password,
+      createdAt: new Date().toISOString(),
+    };
+    localStorage.setItem(LOCAL_USERS_KEY, JSON.stringify([...users, created]));
+    const sessionUser: AuthUser = { id: created.id, name: created.name, email: created.email, createdAt: created.createdAt };
+    localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(sessionUser));
+    setUser(sessionUser);
+    return sessionUser;
+  };
+
+  const login = async (email: string, password: string) => {
+    if (backendMode === 'local') return loginLocal(email, password);
+    try {
+      const res = await apiRequest<{ user: AuthUser }>('/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ email, password }),
+      });
+      setUser(res.user);
+      return res.user;
+    } catch (err) {
+      if (err instanceof ApiUnavailableError) {
+        setBackendMode('local');
+        return loginLocal(email, password);
+      }
+      throw err;
+    }
+  };
+
+  const register = async (name: string, email: string, password: string) => {
+    if (backendMode === 'local') return registerLocal(name, email, password);
+    try {
+      const res = await apiRequest<{ user: AuthUser }>('/api/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({ name, email, password }),
+      });
+      setUser(res.user);
+      return res.user;
+    } catch (err) {
+      if (err instanceof ApiUnavailableError) {
+        setBackendMode('local');
+        return registerLocal(name, email, password);
+      }
+      throw err;
+    }
+  };
+
+  const logout = async () => {
+    if (backendMode === 'server') {
+      await apiRequest('/api/auth/logout', { method: 'POST' }).catch(() => undefined);
+    }
+    localStorage.removeItem(LOCAL_SESSION_KEY);
+    setUser(null);
+  };
+
+  return (
+    <AuthContext.Provider value={{ user, loading, backendMode, login, register, logout }}>
+      {children}
+    </AuthContext.Provider>
+  );
+}
+
+export function useAuth() {
+  const ctx = useContext(AuthContext);
+  if (!ctx) throw new Error('useAuth must be used inside AuthProvider');
+  return ctx;
+}

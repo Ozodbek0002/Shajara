@@ -1,0 +1,260 @@
+import React from 'react';
+import { X, Upload, Trash2, Sparkles, UserPlus } from 'lucide-react';
+import type { Person, RelativeRole } from '@/shared/types/shajara';
+
+interface MemberDrawerProps {
+  person: Person | null;
+  canDelete: boolean;
+  isFocusRoot: boolean;
+  onClose: () => void;
+  onUpdate: (personId: string, patch: Partial<Person>) => void;
+  onAddRelative: (personId: string, role: RelativeRole) => void;
+  onSetFocusRoot: (personId: string) => void;
+  onDelete: (personId: string) => void;
+}
+
+const RELATIVE_ACTIONS: Array<{ role: RelativeRole; label: string }> = [
+  { role: 'father', label: '+ Ota' },
+  { role: 'mother', label: '+ Ona' },
+  { role: 'spouse', label: '+ Turmush o‘rtoq' },
+  { role: 'child', label: '+ Farzand' },
+  { role: 'sibling', label: '+ Aka/Uka/Singil' },
+];
+
+export function MemberDrawer({
+  person,
+  canDelete,
+  isFocusRoot,
+  onClose,
+  onUpdate,
+  onAddRelative,
+  onSetFocusRoot,
+  onDelete,
+}: MemberDrawerProps) {
+  if (!person) return null;
+
+  const handleAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        // Resize cleanly to 160x160 so SQLite & localStorage remain light and fast
+        const canvas = document.createElement('canvas');
+        canvas.width = 160;
+        canvas.height = 160;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        const minDim = Math.min(img.width, img.height);
+        const sx = (img.width - minDim) / 2;
+        const sy = (img.height - minDim) / 2;
+        ctx.drawImage(img, sx, sy, minDim, minDim, 0, 0, 160, 160);
+        onUpdate(person.id, { avatarUrl: canvas.toDataURL('image/jpeg', 0.82) });
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  return (
+    <aside className="no-print w-full sm:w-[370px] shrink-0 border-l border-[var(--border-hairline)] bg-[var(--bg-surface)] backdrop-blur-xl overflow-y-auto p-5 flex flex-col gap-5">
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          <span className="text-[10px] font-extrabold uppercase tracking-widest text-[var(--accent-emerald)]">
+            Shaxs profili (Bento)
+          </span>
+          <h2 className="text-lg font-extrabold truncate">
+            {person.firstName} {person.lastName}
+          </h2>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          className="glass-pill flex h-8 w-8 items-center justify-center rounded-full hover:text-[var(--accent-emerald)] cursor-pointer"
+          aria-label="Yopish"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+
+      {/* Avatar + Quick Status Bento */}
+      <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-4 flex items-center gap-4">
+        {person.avatarUrl ? (
+          <img
+            src={person.avatarUrl}
+            alt={person.firstName}
+            className="h-16 w-16 rounded-2xl object-cover border border-emerald-400/40"
+          />
+        ) : (
+          <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-emerald-500/15 text-lg font-extrabold text-emerald-400 border border-emerald-400/30">
+            {`${person.firstName[0] || ''}${person.lastName[0] || ''}`.toUpperCase() || '?'}
+          </div>
+        )}
+        <div className="flex-1 space-y-2">
+          <label className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-hairline)] px-3 py-1.5 text-xs font-bold hover:border-[var(--border-strong)] cursor-pointer">
+            <Upload className="h-3.5 w-3.5 text-[var(--accent-emerald)]" />
+            Surat yuklash
+            <input type="file" accept="image/*" onChange={handleAvatarUpload} className="hidden" />
+          </label>
+          {person.avatarUrl && (
+            <button
+              type="button"
+              onClick={() => onUpdate(person.id, { avatarUrl: undefined })}
+              className="ml-2 text-[11px] font-semibold text-rose-400 hover:underline cursor-pointer"
+            >
+              Olib tashlash
+            </button>
+          )}
+          <div className="flex gap-1.5">
+            {(['M', 'F'] as const).map((g) => (
+              <button
+                key={g}
+                type="button"
+                onClick={() => onUpdate(person.id, { gender: g })}
+                className={`flex-1 rounded-lg py-1 text-[11px] font-bold transition cursor-pointer ${
+                  person.gender === g
+                    ? 'bg-emerald-500 text-slate-950'
+                    : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)]'
+                }`}
+              >
+                {g === 'M' ? 'Erkak' : 'Ayol'}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Add Relatives Bento */}
+      <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-4">
+        <div className="flex items-center gap-1.5 text-xs font-extrabold text-[var(--text-primary)] mb-2.5">
+          <UserPlus className="h-3.5 w-3.5 text-[var(--accent-emerald)]" />
+          Qarindosh bog‘lash
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {RELATIVE_ACTIONS.map((item) => (
+            <button
+              key={item.role}
+              type="button"
+              onClick={() => onAddRelative(person.id, item.role)}
+              className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs font-bold hover:border-[var(--border-strong)] hover:text-[var(--accent-emerald)] transition cursor-pointer"
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Editable Details */}
+      <div className="space-y-3">
+        <div className="grid grid-cols-2 gap-2.5">
+          <div>
+            <label className="block text-[11px] font-bold text-[var(--text-muted)] mb-1">Ism</label>
+            <input
+              type="text"
+              value={person.firstName}
+              onChange={(e) => onUpdate(person.id, { firstName: e.target.value })}
+              className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3 py-2 text-xs font-semibold outline-none focus:border-emerald-400"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-bold text-[var(--text-muted)] mb-1">Familiya</label>
+            <input
+              type="text"
+              value={person.lastName}
+              onChange={(e) => onUpdate(person.id, { lastName: e.target.value })}
+              className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3 py-2 text-xs font-semibold outline-none focus:border-emerald-400"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2.5">
+          <div>
+            <label className="block text-[11px] font-bold text-[var(--text-muted)] mb-1">Tug‘ilgan yili</label>
+            <input
+              type="text"
+              placeholder="1970"
+              value={person.birthYear || ''}
+              onChange={(e) => onUpdate(person.id, { birthYear: e.target.value })}
+              className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3 py-2 text-xs font-semibold outline-none focus:border-emerald-400"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-bold text-[var(--text-muted)] mb-1">Vafot yili</label>
+            <input
+              type="text"
+              placeholder={person.isAlive === false ? '2016' : 'Tirik'}
+              value={person.deathYear || ''}
+              onChange={(e) =>
+                onUpdate(person.id, {
+                  deathYear: e.target.value,
+                  isAlive: e.target.value.trim() === '',
+                })
+              }
+              className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3 py-2 text-xs font-semibold outline-none focus:border-emerald-400"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2.5">
+          <div>
+            <label className="block text-[11px] font-bold text-[var(--text-muted)] mb-1">Tug‘ilgan joyi</label>
+            <input
+              type="text"
+              placeholder="Toshkent"
+              value={person.birthPlace || ''}
+              onChange={(e) => onUpdate(person.id, { birthPlace: e.target.value })}
+              className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3 py-2 text-xs font-semibold outline-none focus:border-emerald-400"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-bold text-[var(--text-muted)] mb-1">Kasbi / Maqomi</label>
+            <input
+              type="text"
+              placeholder="Muallim"
+              value={person.occupation || ''}
+              onChange={(e) => onUpdate(person.id, { occupation: e.target.value })}
+              className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3 py-2 text-xs font-semibold outline-none focus:border-emerald-400"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-[11px] font-bold text-[var(--text-muted)] mb-1">Tarjimayi hol / Xotiralar</label>
+          <textarea
+            rows={3}
+            placeholder="Hayotiy voqealar va eslatmalar..."
+            value={person.bio || ''}
+            onChange={(e) => onUpdate(person.id, { bio: e.target.value })}
+            className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3 py-2 text-xs outline-none focus:border-emerald-400 resize-none"
+          />
+        </div>
+      </div>
+
+      {/* Footer Actions */}
+      <div className="mt-auto pt-3 border-t border-[var(--border-hairline)] flex flex-col gap-2">
+        {!isFocusRoot && (
+          <button
+            type="button"
+            onClick={() => onSetFocusRoot(person.id)}
+            className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-[var(--accent-soft)] border border-[var(--border-strong)] py-2.5 text-xs font-extrabold text-[var(--accent-emerald)] hover:brightness-110 transition cursor-pointer"
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            7-pusht markaziga qo‘yish
+          </button>
+        )}
+
+        {canDelete && (
+          <button
+            type="button"
+            onClick={() => onDelete(person.id)}
+            className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 py-2.5 text-xs font-bold text-rose-400 hover:bg-rose-500/20 transition cursor-pointer"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            Shaxsni o‘chirish
+          </button>
+        )}
+      </div>
+    </aside>
+  );
+}

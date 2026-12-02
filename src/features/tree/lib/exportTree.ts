@@ -1,0 +1,157 @@
+import type { ThemeMode } from '@/shared/types/shajara';
+import type { TreeLayout } from '@/features/tree/lib/layoutEngine';
+
+function escapeXml(value: string): string {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&apos;');
+}
+
+/**
+ * Serialize the computed Shajara layout into a crisp standalone Vector SVG string.
+ */
+export function buildTreeSvgString(layout: TreeLayout, title: string, theme: ThemeMode): string {
+  const isDark = theme === 'dark';
+  const bg = isDark ? '#030914' : '#f7f5ef';
+  const cardBg = isDark ? '#0d1829' : '#ffffff';
+  const cardBorder = isDark ? '#1e3a3a' : '#d5dfd8';
+  const textMain = isDark ? '#f1f7f4' : '#0f1f17';
+  const textMuted = isDark ? '#8ba298' : '#586960';
+  const lineStroke = isDark ? '#2dd4bf' : '#059669';
+  const spouseStroke = isDark ? '#fbbf24' : '#d97706';
+
+  const headerH = 56;
+  const totalW = Math.ceil(layout.width);
+  const totalH = Math.ceil(layout.height + headerH);
+
+  const edgesXml = layout.edges
+    .map(
+      (edge) =>
+        `<path d="${edge.path}" fill="none" stroke="${lineStroke}" stroke-opacity="0.55" stroke-width="2.2" stroke-linecap="round" />`,
+    )
+    .join('\n');
+
+  const bridgesXml = layout.spouseBridges
+    .map(
+      (b) =>
+        `<line x1="${b.x1}" y1="${b.y1}" x2="${b.x2}" y2="${b.y2}" stroke="${spouseStroke}" stroke-opacity="0.7" stroke-width="2" stroke-dasharray="5 4" />`,
+    )
+    .join('\n');
+
+  const nodesXml = Object.values(layout.nodes)
+    .map((n) => {
+      const p = n.person;
+      const fullName = escapeXml(`${p.firstName} ${p.lastName}`.trim());
+      const years = escapeXml(
+        p.birthYear ? (p.deathYear ? `${p.birthYear}–${p.deathYear}` : `${p.birthYear}–...`) : p.isAlive === false ? 'Xotira' : 'Tirik',
+      );
+      const roleSub = escapeXml(p.occupation || p.birthPlace || (p.gender === 'M' ? 'Erkak' : 'Ayol'));
+      const initials = escapeXml(`${p.firstName[0] || ''}${p.lastName[0] || ''}`.toUpperCase() || '?');
+      const avatarFill = p.gender === 'F' ? '#f59e0b' : '#10b981';
+
+      return `
+        <g transform="translate(${n.x}, ${n.y})">
+          <rect width="${n.width}" height="${n.height}" rx="18" fill="${cardBg}" stroke="${cardBorder}" stroke-width="1.5" />
+          <circle cx="34" cy="${n.height / 2}" r="20" fill="${avatarFill}" fill-opacity="0.18" stroke="${avatarFill}" stroke-width="1.5" />
+          <text x="34" y="${n.height / 2 + 5}" text-anchor="middle" font-family="Plus Jakarta Sans, Arial, sans-serif" font-size="13" font-weight="800" fill="${avatarFill}">${initials}</text>
+          <text x="64" y="${n.height / 2 - 11}" font-family="Plus Jakarta Sans, Arial, sans-serif" font-size="13.5" font-weight="700" fill="${textMain}">${fullName.slice(0, 20)}</text>
+          <text x="64" y="${n.height / 2 + 7}" font-family="Plus Jakarta Sans, Arial, sans-serif" font-size="11.5" font-weight="600" fill="${lineStroke}">${years}</text>
+          <text x="64" y="${n.height / 2 + 23}" font-family="Plus Jakarta Sans, Arial, sans-serif" font-size="10.5" fill="${textMuted}">${roleSub.slice(0, 22)}</text>
+        </g>
+      `;
+    })
+    .join('\n');
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="${totalW}" height="${totalH}" viewBox="0 0 ${totalW} ${totalH}">
+  <rect width="${totalW}" height="${totalH}" fill="${bg}" />
+  <text x="36" y="36" font-family="Plus Jakarta Sans, Arial, sans-serif" font-size="20" font-weight="800" fill="${textMain}">${escapeXml(title)}</text>
+  <text x="${totalW - 36}" y="35" text-anchor="end" font-family="Plus Jakarta Sans, Arial, sans-serif" font-size="12" font-weight="600" fill="${textMuted}">Shajara • Nasabnoma</text>
+  <g transform="translate(0, ${headerH})">
+    ${bridgesXml}
+    ${edgesXml}
+    ${nodesXml}
+  </g>
+</svg>`;
+}
+
+export function downloadSvg(layout: TreeLayout, title: string, theme: ThemeMode) {
+  const svg = buildTreeSvgString(layout, title, theme);
+  const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
+  triggerDownload(blob, `${slugify(title)}.svg`);
+}
+
+export async function downloadPng(layout: TreeLayout, title: string, theme: ThemeMode) {
+  const svg = buildTreeSvgString(layout, title, theme);
+  const svgBlob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
+  const url = URL.createObjectURL(svgBlob);
+
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = reject;
+      image.src = url;
+    });
+
+    const scale = 2;
+    const canvas = document.createElement('canvas');
+    canvas.width = img.width * scale;
+    canvas.height = img.height * scale;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Canvas konteksti ochilmadi');
+    ctx.scale(scale, scale);
+    ctx.drawImage(img, 0, 0);
+
+    const pngBlob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
+    if (!pngBlob) throw new Error('PNG eksport qilishda xatolik');
+    triggerDownload(pngBlob, `${slugify(title)}.png`);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+export function printTreeAsPdf(layout: TreeLayout, title: string, theme: ThemeMode) {
+  const svg = buildTreeSvgString(layout, title, theme);
+  const win = window.open('', '_blank', 'width=1100,height=780');
+  if (!win) {
+    window.print();
+    return;
+  }
+  win.document.write(`<!doctype html>
+<html>
+<head>
+  <title>${escapeXml(title)} — Shajara PDF</title>
+  <style>
+    @page { size: landscape; margin: 12mm; }
+    body { margin: 0; display: flex; justify-content: center; align-items: center; background: #fff; }
+    svg { max-width: 100%; height: auto; }
+  </style>
+</head>
+<body>${svg}<script>window.onload=function(){setTimeout(function(){window.print();},200);};</script></body>
+</html>`);
+  win.document.close();
+}
+
+function triggerDownload(blob: Blob, filename: string) {
+  const href = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = href;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(href), 1500);
+}
+
+function slugify(input: string): string {
+  return (
+    input
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/(^-|-$)/g, '') || 'shajara-daraxti'
+  );
+}
