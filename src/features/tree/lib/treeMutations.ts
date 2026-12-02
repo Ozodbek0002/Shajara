@@ -29,6 +29,7 @@ export function addRelative(
   const nextUnions = { ...tree.unions };
   const newId = makeId('p');
   const lastName = anchor.lastName || 'Oilaviy';
+  const currentYear = String(new Date().getFullYear());
 
   const defaultGender =
     role === 'father'
@@ -67,6 +68,7 @@ export function addRelative(
         ...existingSingleUnion,
         partner1Id: existingSingleUnion.partner1Id || newId,
         partner2Id: existingSingleUnion.partner2Id || newId,
+        marriageYear: existingSingleUnion.marriageYear || currentYear,
       };
     } else {
       const uid = makeId('u');
@@ -75,6 +77,7 @@ export function addRelative(
         partner1Id: anchorId,
         partner2Id: newId,
         childrenIds: [],
+        marriageYear: currentYear,
       };
     }
   } else if (role === 'child') {
@@ -99,9 +102,17 @@ export function addRelative(
     const parentUnion = Object.values(nextUnions).find((u) => u.childrenIds.includes(anchorId));
     if (parentUnion) {
       if (role === 'father' && (!parentUnion.partner1Id || !nextPeople[parentUnion.partner1Id])) {
-        nextUnions[parentUnion.id] = { ...parentUnion, partner1Id: newId };
+        nextUnions[parentUnion.id] = {
+          ...parentUnion,
+          partner1Id: newId,
+          marriageYear: parentUnion.marriageYear || (parentUnion.partner2Id ? currentYear : undefined),
+        };
       } else if (!parentUnion.partner2Id) {
-        nextUnions[parentUnion.id] = { ...parentUnion, partner2Id: newId };
+        nextUnions[parentUnion.id] = {
+          ...parentUnion,
+          partner2Id: newId,
+          marriageYear: parentUnion.marriageYear || (parentUnion.partner1Id ? currentYear : undefined),
+        };
       } else {
         // Both parent slots already filled: create separate parent union
         const uid = makeId('u');
@@ -163,6 +174,26 @@ export function updatePerson(
     people: {
       ...tree.people,
       [personId]: { ...existing, ...patch },
+    },
+  };
+}
+
+export function updateUnionMarriageYear(
+  tree: ShajaraTreeData,
+  unionId: string,
+  marriageYear: string,
+): ShajaraTreeData {
+  const existing = tree.unions[unionId];
+  if (!existing) return tree;
+  const trimmed = marriageYear.trim();
+  return {
+    ...tree,
+    unions: {
+      ...tree.unions,
+      [unionId]: {
+        ...existing,
+        marriageYear: trimmed || undefined,
+      },
     },
   };
 }

@@ -22,7 +22,13 @@ import { logClientActivity } from '@/shared/lib/activityClient';
 import type { LayoutOrientation, Person, RelativeRole, ShajaraTreeData, ShajaraTreeRecord } from '@/shared/types/shajara';
 import { computeTreeLayout } from '@/features/tree/lib/layoutEngine';
 import { computeYettiPusht } from '@/features/tree/lib/yettiPusht';
-import { addRelative, deletePerson, updatePerson } from '@/features/tree/lib/treeMutations';
+import {
+  addRelative,
+  deletePerson,
+  findPartnerUnions,
+  updatePerson,
+  updateUnionMarriageYear,
+} from '@/features/tree/lib/treeMutations';
 import { downloadPng, downloadSvg, printTreeAsPdf } from '@/features/tree/lib/exportTree';
 import { Logo } from '@/shared/ui/Logo';
 import { ThemeToggle } from '@/shared/ui/Controls';
@@ -168,6 +174,19 @@ export function TreeBuilderPage() {
 
   const selectedPerson = selectedId ? treeData.people[selectedId] || null : null;
 
+  const selectedPartnerUnions = useMemo(() => {
+    if (!selectedPerson) return [];
+    return findPartnerUnions(treeData, selectedPerson.id)
+      .filter((u) => Boolean(u.partner2Id))
+      .map((u) => {
+        const partnerId = u.partner1Id === selectedPerson.id ? u.partner2Id : u.partner1Id;
+        return {
+          union: u,
+          partner: partnerId ? treeData.people[partnerId] : undefined,
+        };
+      });
+  }, [treeData, selectedPerson]);
+
   const filteredPeople = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const list = Object.values(treeData.people);
@@ -191,6 +210,10 @@ export function TreeBuilderPage() {
 
   const handleUpdatePerson = (personId: string, patch: Partial<Person>) => {
     applyTreeChange(updatePerson(treeData, personId, patch));
+  };
+
+  const handleUpdateMarriageYear = (unionId: string, marriageYear: string) => {
+    applyTreeChange(updateUnionMarriageYear(treeData, unionId, marriageYear));
   };
 
   const handleDeletePerson = (personId: string) => {
@@ -483,6 +506,7 @@ export function TreeBuilderPage() {
           yettiPushtSteps={yettiPushtSteps}
           onSelectPerson={(id) => setSelectedId(id)}
           onAddRelative={handleAddRelative}
+          onUpdateMarriageYear={handleUpdateMarriageYear}
           centerTrigger={centerTrigger}
         />
 
@@ -490,9 +514,11 @@ export function TreeBuilderPage() {
           person={selectedPerson}
           canDelete={Object.keys(treeData.people).length > 1}
           isFocusRoot={selectedPerson?.id === treeData.rootFocusId}
+          partnerUnions={selectedPartnerUnions}
           onClose={() => setSelectedId(undefined)}
           onUpdate={handleUpdatePerson}
           onAddRelative={handleAddRelative}
+          onUpdateMarriageYear={handleUpdateMarriageYear}
           onSetFocusRoot={(id) => applyTreeChange({ ...treeData, rootFocusId: id })}
           onDelete={handleDeletePerson}
         />

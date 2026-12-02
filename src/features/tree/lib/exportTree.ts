@@ -35,10 +35,16 @@ export function buildTreeSvgString(layout: TreeLayout, title: string, theme: The
     .join('\n');
 
   const bridgesXml = layout.spouseBridges
-    .map(
-      (b) =>
-        `<line x1="${b.x1}" y1="${b.y1}" x2="${b.x2}" y2="${b.y2}" stroke="${spouseStroke}" stroke-opacity="0.7" stroke-width="2" stroke-dasharray="5 4" />`,
-    )
+    .map((b) => {
+      const line = `<line x1="${b.x1}" y1="${b.y1}" x2="${b.x2}" y2="${b.y2}" stroke="${spouseStroke}" stroke-opacity="0.7" stroke-width="2" stroke-dasharray="5 4" />`;
+      if (!b.marriageYear) return line;
+      const badge = `
+        <g transform="translate(${b.midX}, ${b.midY})">
+          <rect x="-20" y="-10" width="40" height="20" rx="10" fill="${cardBg}" stroke="${spouseStroke}" stroke-opacity="0.65" />
+          <text x="0" y="3.5" text-anchor="middle" font-family="Plus Jakarta Sans, Arial, sans-serif" font-size="9.5" font-weight="700" fill="${spouseStroke}">${escapeXml(b.marriageYear)}</text>
+        </g>`;
+      return `${line}${badge}`;
+    })
     .join('\n');
 
   const nodesXml = Object.values(layout.nodes)

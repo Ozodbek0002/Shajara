@@ -15,6 +15,7 @@ interface TreeCanvasProps {
   yettiPushtSteps: AncestorStep[];
   onSelectPerson: (id: string) => void;
   onAddRelative: (id: string, role: RelativeRole) => void;
+  onUpdateMarriageYear?: (unionId: string, marriageYear: string) => void;
   centerTrigger: number;
 }
 
@@ -28,11 +29,14 @@ export function TreeCanvas({
   yettiPushtSteps,
   onSelectPerson,
   onAddRelative,
+  onUpdateMarriageYear,
   centerTrigger,
 }: TreeCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0.95);
   const [pan, setPan] = useState({ x: 40, y: 40 });
+  const [editingUnionId, setEditingUnionId] = useState<string | null>(null);
+  const [draftYear, setDraftYear] = useState('');
   const dragRef = useRef<{ active: boolean; startX: number; startY: number; origX: number; origY: number }>({
     active: false,
     startX: 0,
@@ -94,7 +98,7 @@ export function TreeCanvas({
   };
 
   const handlePointerDown = (e: React.PointerEvent) => {
-    if ((e.target as HTMLElement).closest('[data-person-card="true"]')) return;
+    if ((e.target as HTMLElement).closest('[data-person-card="true"], [data-marriage-pill="true"]')) return;
     dragRef.current = {
       active: true,
       startX: e.clientX,
@@ -143,40 +147,16 @@ export function TreeCanvas({
           {layout.spouseBridges.map((bridge) => {
             const active = lineageUnionIds.has(bridge.unionId);
             return (
-              <g key={bridge.unionId}>
-                <line
-                  x1={bridge.x1}
-                  y1={bridge.y1}
-                  x2={bridge.x2}
-                  y2={bridge.y2}
-                  stroke={active ? '#f59e0b' : 'rgba(148,163,184,0.45)'}
-                  strokeWidth={active ? 2.4 : 1.7}
-                  strokeDasharray="5 4"
-                />
-                {bridge.marriageYear && (
-                  <g transform={`translate(${bridge.midX}, ${bridge.midY})`}>
-                    <rect
-                      x="-20"
-                      y="-10"
-                      width="40"
-                      height="20"
-                      rx="10"
-                      fill="var(--bg-elevated)"
-                      stroke="rgba(245,158,11,0.5)"
-                    />
-                    <text
-                      x="0"
-                      y="3.5"
-                      textAnchor="middle"
-                      fontSize="9.5"
-                      fontWeight="700"
-                      fill="#fbbf24"
-                    >
-                      {bridge.marriageYear}
-                    </text>
-                  </g>
-                )}
-              </g>
+              <line
+                key={bridge.unionId}
+                x1={bridge.x1}
+                y1={bridge.y1}
+                x2={bridge.x2}
+                y2={bridge.y2}
+                stroke={active ? '#f59e0b' : 'rgba(148,163,184,0.45)'}
+                strokeWidth={active ? 2.4 : 1.7}
+                strokeDasharray="5 4"
+              />
             );
           })}
 
@@ -196,6 +176,62 @@ export function TreeCanvas({
             );
           })}
         </svg>
+
+        {/* Interactive Marriage Year Badges */}
+        {layout.spouseBridges.map((bridge) => {
+          const isEditing = editingUnionId === bridge.unionId;
+          if (!onUpdateMarriageYear && !bridge.marriageYear) return null;
+
+          const commitYear = () => {
+            if (onUpdateMarriageYear) {
+              onUpdateMarriageYear(bridge.unionId, draftYear);
+            }
+            setEditingUnionId(null);
+          };
+
+          return (
+            <div
+              key={`pill-${bridge.unionId}`}
+              data-marriage-pill="true"
+              style={{ left: `${bridge.midX}px`, top: `${bridge.midY}px` }}
+              className="absolute z-30 -translate-x-1/2 -translate-y-1/2"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {isEditing ? (
+                <input
+                  type="text"
+                  autoFocus
+                  maxLength={12}
+                  value={draftYear}
+                  placeholder="Yil"
+                  onChange={(e) => setDraftYear(e.target.value)}
+                  onBlur={commitYear}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') commitYear();
+                    if (e.key === 'Escape') setEditingUnionId(null);
+                  }}
+                  className="w-14 rounded-full border border-amber-400 bg-[var(--bg-elevated)] px-2 py-0.5 text-center text-[10px] font-extrabold text-amber-400 shadow-lg outline-none"
+                />
+              ) : onUpdateMarriageYear ? (
+                <button
+                  type="button"
+                  title="Oila qurilgan yilni tahrirlash"
+                  onClick={() => {
+                    setDraftYear(bridge.marriageYear || String(new Date().getFullYear()));
+                    setEditingUnionId(bridge.unionId);
+                  }}
+                  className="rounded-full border border-amber-400/55 bg-[var(--bg-elevated)] px-2.5 py-0.5 text-[10px] font-extrabold text-amber-400 shadow-sm transition hover:scale-110 hover:border-amber-300 cursor-pointer"
+                >
+                  {bridge.marriageYear || '+ Yil'}
+                </button>
+              ) : (
+                <span className="inline-block rounded-full border border-amber-400/50 bg-[var(--bg-elevated)] px-2.5 py-0.5 text-[10px] font-bold text-amber-400">
+                  {bridge.marriageYear}
+                </span>
+              )}
+            </div>
+          );
+        })}
 
         {Object.values(layout.nodes).map((node) => {
           const inLineage = lineagePersonIds.has(node.person.id);

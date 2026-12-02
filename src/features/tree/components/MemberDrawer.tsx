@@ -1,14 +1,21 @@
 import React from 'react';
-import { X, Upload, Trash2, Sparkles, UserPlus } from 'lucide-react';
-import type { Person, RelativeRole } from '@/shared/types/shajara';
+import { X, Upload, Trash2, Sparkles, UserPlus, Heart } from 'lucide-react';
+import type { Person, RelativeRole, Union } from '@/shared/types/shajara';
+
+interface PartnerUnionItem {
+  union: Union;
+  partner?: Person;
+}
 
 interface MemberDrawerProps {
   person: Person | null;
   canDelete: boolean;
   isFocusRoot: boolean;
+  partnerUnions?: PartnerUnionItem[];
   onClose: () => void;
   onUpdate: (personId: string, patch: Partial<Person>) => void;
   onAddRelative: (personId: string, role: RelativeRole) => void;
+  onUpdateMarriageYear?: (unionId: string, marriageYear: string) => void;
   onSetFocusRoot: (personId: string) => void;
   onDelete: (personId: string) => void;
 }
@@ -25,9 +32,11 @@ export function MemberDrawer({
   person,
   canDelete,
   isFocusRoot,
+  partnerUnions = [],
   onClose,
   onUpdate,
   onAddRelative,
+  onUpdateMarriageYear,
   onSetFocusRoot,
   onDelete,
 }: MemberDrawerProps) {
@@ -144,6 +153,31 @@ export function MemberDrawer({
           ))}
         </div>
       </div>
+
+      {/* Marriage / Union Year Bento */}
+      {partnerUnions.length > 0 && onUpdateMarriageYear && (
+        <div className="rounded-2xl border border-amber-400/25 bg-amber-500/5 p-4 space-y-2.5">
+          <div className="flex items-center gap-1.5 text-xs font-extrabold text-amber-400">
+            <Heart className="h-3.5 w-3.5" />
+            Oila qurilgan yil
+          </div>
+          {partnerUnions.map(({ union, partner }) => (
+            <div key={union.id} className="flex items-center justify-between gap-2">
+              <span className="truncate text-xs font-semibold text-[var(--text-secondary)]">
+                {partner ? `${partner.firstName} ${partner.lastName}` : 'Turmush o‘rtoq'}
+              </span>
+              <input
+                type="text"
+                maxLength={12}
+                placeholder={String(new Date().getFullYear())}
+                value={union.marriageYear || ''}
+                onChange={(e) => onUpdateMarriageYear(union.id, e.target.value)}
+                className="w-24 rounded-xl border border-amber-400/35 bg-[var(--bg-elevated)] px-2.5 py-1.5 text-center text-xs font-extrabold text-amber-400 outline-none focus:border-amber-300"
+              />
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Editable Details */}
       <div className="space-y-3">
