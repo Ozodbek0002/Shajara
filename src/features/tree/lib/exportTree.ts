@@ -1,5 +1,6 @@
 import type { Person, ShajaraTreeData, ThemeMode, Union } from '../../../shared/types/shajara';
 import type { TreeLayout } from './layoutEngine';
+import { getPersonAgeInfo } from './personAge.ts';
 
 function escapeXml(value: string): string {
   return value
@@ -51,9 +52,14 @@ export function buildTreeSvgString(layout: TreeLayout, title: string, theme: The
     .map((n) => {
       const p = n.person;
       const fullName = escapeXml(`${p.firstName} ${p.lastName}`.trim() || 'Ism kiritilmagan');
-      const years = escapeXml(
-        p.birthYear ? (p.deathYear ? `${p.birthYear}–${p.deathYear}` : `${p.birthYear}–...`) : p.isAlive === false ? 'Xotira' : 'Tirik',
-      );
+      const ageInfo = getPersonAgeInfo(p);
+      const yearsText =
+        ageInfo.age !== null
+          ? `${ageInfo.yearsLabel} • ${ageInfo.age} y.${ageInfo.isDeceased ? ' ✿' : ''}`
+          : ageInfo.isDeceased
+            ? `${ageInfo.yearsLabel} ✿`
+            : ageInfo.yearsLabel;
+      const years = escapeXml(yearsText);
       const roleSub = escapeXml(p.occupation || p.birthPlace || (p.gender === 'M' ? 'Erkak' : 'Ayol'));
       const initials = escapeXml(`${p.firstName[0] || ''}${p.lastName[0] || ''}`.toUpperCase() || '?');
       const avatarFill = p.gender === 'F' ? '#f59e0b' : '#10b981';

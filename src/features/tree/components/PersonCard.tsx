@@ -1,5 +1,6 @@
-import { Plus, Sparkles } from 'lucide-react';
+import { Plus, Sparkles, Flower2 } from 'lucide-react';
 import type { PositionedPerson } from '@/features/tree/lib/layoutEngine';
+import { getPersonAgeInfo } from '@/features/tree/lib/personAge';
 import type { RelativeRole } from '@/shared/types/shajara';
 
 interface PersonCardProps {
@@ -27,13 +28,7 @@ export function PersonCard({
   const fullName = `${person.firstName} ${person.lastName}`.trim();
   const displayName = fullName || 'Ism kiritilmagan';
   const initials = `${person.firstName[0] || ''}${person.lastName[0] || ''}`.toUpperCase() || '?';
-  const yearsText = person.birthYear
-    ? person.deathYear
-      ? `${person.birthYear}–${person.deathYear}`
-      : `${person.birthYear}–...`
-    : person.isAlive === false
-      ? 'Xotira'
-      : 'Tirik';
+  const ageInfo = getPersonAgeInfo(person);
 
   const isFemale = person.gender === 'F';
 
@@ -142,7 +137,29 @@ export function PersonCard({
           >
             {displayName}
           </div>
-          <div className="mt-1 text-[11px] font-semibold text-[var(--accent-emerald)]">{yearsText}</div>
+          <div className="mt-1 flex items-center gap-1.5 min-w-0 text-[11px] font-semibold">
+            <span className="truncate text-[var(--accent-emerald)]">{ageInfo.yearsLabel}</span>
+            {ageInfo.age !== null && (
+              <span
+                className={`shrink-0 inline-flex items-center gap-0.5 rounded-md px-1.5 py-[1px] text-[10px] font-bold ${
+                  ageInfo.isDeceased
+                    ? 'bg-amber-500/15 text-[var(--accent-gold)]'
+                    : 'bg-emerald-500/15 text-[var(--accent-emerald)]'
+                }`}
+                title={ageInfo.isDeceased ? `Vafot etgan • ${ageInfo.age} yosh` : `${ageInfo.age} yosh`}
+              >
+                <span>{ageInfo.age} y.</span>
+                {ageInfo.isDeceased && (
+                  <Flower2 className="h-2.5 w-2.5 shrink-0 text-[var(--accent-gold)]" aria-label="Vafot etgan" />
+                )}
+              </span>
+            )}
+            {ageInfo.age === null && ageInfo.isDeceased && (
+              <span title="Vafot etgan (Xotira)" className="shrink-0 inline-flex items-center">
+                <Flower2 className="h-3 w-3 text-[var(--accent-gold)]" aria-label="Vafot etgan" />
+              </span>
+            )}
+          </div>
           <div className="mt-0.5 truncate text-[10.5px] text-[var(--text-muted)]">
             {person.occupation || person.birthPlace || (isFemale ? 'Ayol' : 'Erkak')}
           </div>

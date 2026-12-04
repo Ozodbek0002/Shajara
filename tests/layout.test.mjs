@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { computeTreeLayout } from '../src/features/tree/lib/layoutEngine.ts';
 import { parseImportedShajaraJson } from '../src/features/tree/lib/exportTree.ts';
-import { deletePerson, getPersonDeletionImpact } from '../src/features/tree/lib/treeMutations.ts';
+import { deletePerson, getPersonDeletionImpact, addRelative } from '../src/features/tree/lib/treeMutations.ts';
+import { getPersonAgeInfo } from '../src/features/tree/lib/personAge.ts';
 
 test('Focus owner and direct parents stay centered when father has 5 siblings', () => {
   const tree = {
@@ -179,4 +180,32 @@ test('deletePerson handles deleteDescendants true vs false cleanly', () => {
   assert.ok(withChildrenDeleted.people.x1);
   assert.ok(withChildrenDeleted.people.men);
   assert.equal(withChildrenDeleted.unions.u2.childrenIds.length, 0);
+});
+
+test('getPersonAgeInfo computes age & deceased status and father defaults (-20 birth, +63 death)', () => {
+  const deceasedInfo = getPersonAgeInfo({ birthYear: '1917', deathYear: '1985', isAlive: false }, 2026);
+  assert.equal(deceasedInfo.age, 68);
+  assert.equal(deceasedInfo.isDeceased, true);
+  assert.equal(deceasedInfo.yearsLabel, '1917–1985');
+
+  const livingInfo = getPersonAgeInfo({ birthYear: '2002', isAlive: true }, 2026);
+  assert.equal(livingInfo.age, 24);
+  assert.equal(livingInfo.isDeceased, false);
+  assert.equal(livingInfo.yearsLabel, '2002–...');
+
+  const baseTree = {
+    rootFocusId: 'child',
+    people: {
+      child: { id: 'child', firstName: 'Karim', lastName: 'X', gender: 'M', birthYear: '1941', isAlive: false },
+    },
+    unions: {},
+  };
+  const { nextTree, newPersonId } = addRelative(baseTree, 'child', 'father');
+  const father = nextTree.people[newPersonId];
+  assert.equal(father.firstName, '');
+  assert.equal(father.lastName, '');
+  assert.equal(father.gender, 'M');
+  assert.equal(father.birthYear, '1921');
+  assert.equal(father.deathYear, '1984');
+  assert.equal(father.isAlive, false);
 });

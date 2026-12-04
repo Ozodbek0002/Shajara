@@ -41,11 +41,20 @@ export function addRelative(
             : 'M'
           : 'M';
 
+  const anchorBirthStr = (anchor.birthYear || '').trim();
+  const anchorBirthNum = /^\d{1,4}$/.test(anchorBirthStr) ? Number(anchorBirthStr) : NaN;
+  const fatherBirthNum =
+    role === 'father' && Number.isFinite(anchorBirthNum) && anchorBirthNum > 20
+      ? anchorBirthNum - 20
+      : undefined;
+
   const newPerson: Person = {
     id: newId,
     firstName: '',
     lastName: '',
     gender: defaultGender,
+    birthYear: fatherBirthNum !== undefined ? String(fatherBirthNum) : undefined,
+    deathYear: fatherBirthNum !== undefined ? String(fatherBirthNum + 63) : undefined,
     isAlive: role !== 'father' && role !== 'mother',
   };
   nextPeople[newId] = newPerson;
