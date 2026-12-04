@@ -1,4 +1,4 @@
-import type { Person, RelativeRole, ShajaraTreeData, Union } from '@/shared/types/shajara';
+import type { Person, RelativeRole, ShajaraTreeData, Union } from '../../../shared/types/shajara';
 
 function makeId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
@@ -225,29 +225,92 @@ export function updateUnionMarriageYear(
   };
 }
 
-export function deletePerson(tree: ShajaraTreeData, personId: string): ShajaraTreeData {
+export interface PersonDeletionImpact {
+  directChildrenIds: string[];
+  descendantIds: string[];
+  remainingIfDeleteAll: number;
+}
+
+/**
+ * Inspect how many children and recursive descendants belong to a person's marriage(s).
+ */
+export function getPersonDeletionImpact(tree: ShajaraTreeData, personId: string): PersonDeletionImpact {
+  const partnerUnions = findPartnerUnions(tree, personId);
+  const directSet = new Set<string>();
+  for (const u of partnerUnions) {
+    for (const cid of u.childrenIds) {
+      if (tree.people[cid]) directSet.add(cid);
+    }
+  }
+
+  const descendantSet = new Set<string>();
+  const queue = [...directSet];
+  while (queue.length > 0) {
+    const curr = queue.shift()!;
+    if (descendantSet.has(curr)) continue;
+    descendantSet.add(curr);
+    for (const u of findPartnerUnions(tree, curr)) {
+      for (const cid of u.childrenIds) {
+        if (tree.people[cid] && !descendantSet.has(cid)) {
+          queue.push(cid);
+        }
+      }
+    }
+  }
+
+  const totalPeople = Object.keys(tree.people).length;
+  return {
+    directChildrenIds: [...directSet],
+    descendantIds: [...descendantSet],
+    remainingIfDeleteAll: Math.max(0, totalPeople - (1 + descendantSet.size)),
+  };
+}
+
+export function deletePerson(
+  tree: ShajaraTreeData,
+  personId: string,
+  options: { deleteDescendants?: boolean } = {},
+): ShajaraTreeData {
   const keys = Object.keys(tree.people);
   if (keys.length <= 1 || !tree.people[personId]) {
     return tree;
   }
 
+  const impact = getPersonDeletionImpact(tree, personId);
+  const deleteDescendants = Boolean(options.deleteDescendants);
+  if (deleteDescendants && impact.remainingIfDeleteAll === 0) {
+    return tree;
+  }
+
+  const toRemove = new Set<string>([personId]);
+  if (deleteDescendants) {
+    for (const did of impact.descendantIds) {
+      toRemove.add(did);
+    }
+  }
+
   const nextPeople = { ...tree.people };
-  delete nextPeople[personId];
+  for (const id of toRemove) {
+    delete nextPeople[id];
+  }
+  const remainingIds = Object.keys(nextPeople);
+  if (remainingIds.length === 0) {
+    return tree;
+  }
 
   const nextUnions: Record<string, Union> = {};
   for (const union of Object.values(tree.unions)) {
-    const remainingChildren = union.childrenIds.filter((id) => id !== personId);
-    let p1 = union.partner1Id === personId ? '' : union.partner1Id;
-    let p2 = union.partner2Id === personId ? undefined : union.partner2Id;
+    const remainingChildren = union.childrenIds.filter((id) => !toRemove.has(id) && Boolean(nextPeople[id]));
+    let p1 = toRemove.has(union.partner1Id) ? '' : union.partner1Id;
+    let p2 = union.partner2Id && toRemove.has(union.partner2Id) ? undefined : union.partner2Id;
 
     if (!p1 && p2) {
       p1 = p2;
       p2 = undefined;
     }
 
-    if (!p1 && remainingChildren.length === 0) continue;
-    if (!p1 && remainingChildren.length > 0) {
-      // Drop empty union if no parents left
+    // If neither parent remains, drop the marriage union (children stay safely in nextPeople)
+    if (!p1) {
       continue;
     }
 
@@ -260,7 +323,7 @@ export function deletePerson(tree: ShajaraTreeData, personId: string): ShajaraTr
   }
 
   const fallbackFocus =
-    tree.rootFocusId === personId ? Object.keys(nextPeople)[0] : tree.rootFocusId;
+    !tree.rootFocusId || toRemove.has(tree.rootFocusId) ? remainingIds[0] : tree.rootFocusId;
 
   return {
     rootFocusId: fallbackFocus,

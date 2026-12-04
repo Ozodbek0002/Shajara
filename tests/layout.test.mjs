@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { computeTreeLayout } from '../src/features/tree/lib/layoutEngine.ts';
 import { parseImportedShajaraJson } from '../src/features/tree/lib/exportTree.ts';
+import { deletePerson, getPersonDeletionImpact } from '../src/features/tree/lib/treeMutations.ts';
 
 test('Focus owner and direct parents stay centered when father has 5 siblings', () => {
   const tree = {
@@ -132,4 +133,50 @@ test('Multi-spouse layout keeps extra wives beside shared partner with children 
   // X1's non-spine siblings stay to the right of the main spine, clear of X2/X3
   assert.ok(layout.nodes.bobo.x < layout.nodes.u1b1.x);
   assert.equal(layout.spouseBridges.length, 4);
+});
+
+test('deletePerson handles deleteDescendants true vs false cleanly', () => {
+  const tree = {
+    rootFocusId: 'men',
+    people: {
+      otabek: { id: 'otabek', firstName: 'Otabek', lastName: 'X', gender: 'M' },
+      x1: { id: 'x1', firstName: 'Xotini1', lastName: 'X', gender: 'F' },
+      x2: { id: 'x2', firstName: 'Xotini2', lastName: 'X', gender: 'F' },
+      men: { id: 'men', firstName: 'Ozodbek', lastName: 'X', gender: 'M' },
+      c1: { id: 'c1', firstName: 'Bola1', lastName: 'X', gender: 'M' },
+      c2: { id: 'c2', firstName: 'Bola2', lastName: 'X', gender: 'F' },
+      gc1: { id: 'gc1', firstName: 'Nevara1', lastName: 'X', gender: 'M' },
+    },
+    unions: {
+      u1: { id: 'u1', partner1Id: 'otabek', partner2Id: 'x1', childrenIds: ['men'] },
+      u2: { id: 'u2', partner1Id: 'otabek', partner2Id: 'x2', childrenIds: ['c1', 'c2'] },
+      uC1: { id: 'uC1', partner1Id: 'c1', childrenIds: ['gc1'] },
+    },
+  };
+
+  const impact = getPersonDeletionImpact(tree, 'x2');
+  assert.deepEqual(impact.directChildrenIds.sort(), ['c1', 'c2']);
+  assert.deepEqual(impact.descendantIds.sort(), ['c1', 'c2', 'gc1']);
+  assert.equal(impact.remainingIfDeleteAll, 3); // otabek, x1, men remain
+
+  // Option 1: Delete ONLY parent x2 (keep children under otabek)
+  const onlyParentDeleted = deletePerson(tree, 'x2', { deleteDescendants: false });
+  assert.equal(onlyParentDeleted.people.x2, undefined);
+  assert.ok(onlyParentDeleted.people.c1);
+  assert.ok(onlyParentDeleted.people.c2);
+  assert.ok(onlyParentDeleted.people.gc1);
+  assert.equal(onlyParentDeleted.unions.u2.partner1Id, 'otabek');
+  assert.equal(onlyParentDeleted.unions.u2.partner2Id, undefined);
+  assert.deepEqual(onlyParentDeleted.unions.u2.childrenIds, ['c1', 'c2']);
+
+  // Option 2: Delete parent x2 AND all children/descendants from that marriage
+  const withChildrenDeleted = deletePerson(tree, 'x2', { deleteDescendants: true });
+  assert.equal(withChildrenDeleted.people.x2, undefined);
+  assert.equal(withChildrenDeleted.people.c1, undefined);
+  assert.equal(withChildrenDeleted.people.c2, undefined);
+  assert.equal(withChildrenDeleted.people.gc1, undefined);
+  assert.ok(withChildrenDeleted.people.otabek);
+  assert.ok(withChildrenDeleted.people.x1);
+  assert.ok(withChildrenDeleted.people.men);
+  assert.equal(withChildrenDeleted.unions.u2.childrenIds.length, 0);
 });
