@@ -16,6 +16,7 @@ interface MemberDrawerProps {
   onClose: () => void;
   onUpdate: (personId: string, patch: Partial<Person>) => void;
   onAddRelative: (personId: string, role: RelativeRole) => void;
+  onAddChildToUnion?: (unionId: string) => void;
   onUpdateMarriageYear?: (unionId: string, marriageYear: string) => void;
   onSetFocusRoot: (personId: string) => void;
   onDelete: (personId: string) => void;
@@ -38,6 +39,7 @@ export function MemberDrawer({
   onClose,
   onUpdate,
   onAddRelative,
+  onAddChildToUnion,
   onUpdateMarriageYear,
   onSetFocusRoot,
   onDelete,
@@ -69,7 +71,13 @@ export function MemberDrawer({
   };
 
   return (
-    <aside className="no-print w-full sm:w-[370px] shrink-0 border-l border-[var(--border-hairline)] bg-[var(--bg-surface)] backdrop-blur-xl overflow-y-auto p-5 flex flex-col gap-5">
+    <>
+      <div
+        onClick={onClose}
+        className="no-print fixed inset-0 z-40 bg-black/50 backdrop-blur-[2px] md:hidden"
+        aria-hidden="true"
+      />
+      <aside className="no-print fixed inset-y-0 right-0 z-50 w-[90vw] max-w-[380px] md:static md:z-auto md:w-[330px] lg:w-[360px] xl:w-[385px] shrink-0 border-l border-[var(--border-hairline)] bg-[var(--bg-elevated)] md:bg-[var(--bg-surface)] backdrop-blur-xl overflow-y-auto p-4 sm:p-5 flex flex-col gap-4 sm:gap-5 shadow-2xl md:shadow-none">
       <div className="flex items-center justify-between gap-2">
         <div>
           <span className="text-[10px] font-extrabold uppercase tracking-widest text-[var(--accent-emerald)]">
@@ -163,27 +171,39 @@ export function MemberDrawer({
         </div>
       )}
 
-      {/* Marriage / Union Year Bento */}
+      {/* Marriage / Union Year Bento (with per-spouse + Farzand!) */}
       {partnerUnions.length > 0 && (
         <div className="rounded-2xl border border-amber-400/25 bg-amber-500/5 p-4 space-y-2.5">
           <div className="flex items-center gap-1.5 text-xs font-extrabold text-amber-400">
             <Heart className="h-3.5 w-3.5" />
-            Oila qurilgan yil
+            Oilalar va nikoh yili ({partnerUnions.length})
           </div>
           {partnerUnions.map(({ union, partner }) => (
             <div key={union.id} className="flex items-center justify-between gap-2">
               <span className="truncate text-xs font-semibold text-[var(--text-secondary)]">
-                {partner ? `${partner.firstName} ${partner.lastName}` : 'Turmush o‘rtoq'}
+                {partner ? (`${partner.firstName} ${partner.lastName}`.trim() || 'Ism kiritilmagan') : 'Turmush o‘rtoq'}
               </span>
-              <input
-                type="text"
-                readOnly={readOnly}
-                maxLength={12}
-                placeholder={String(new Date().getFullYear())}
-                value={union.marriageYear || ''}
-                onChange={(e) => !readOnly && onUpdateMarriageYear?.(union.id, e.target.value)}
-                className="w-24 rounded-xl border border-amber-400/35 bg-[var(--bg-elevated)] px-2.5 py-1.5 text-center text-xs font-extrabold text-amber-400 outline-none focus:border-amber-300"
-              />
+              <div className="flex items-center gap-1.5 shrink-0">
+                <input
+                  type="text"
+                  readOnly={readOnly}
+                  maxLength={12}
+                  placeholder={String(new Date().getFullYear())}
+                  value={union.marriageYear || ''}
+                  onChange={(e) => !readOnly && onUpdateMarriageYear?.(union.id, e.target.value)}
+                  className="w-20 rounded-xl border border-amber-400/35 bg-[var(--bg-elevated)] px-2 py-1 text-center text-xs font-extrabold text-amber-400 outline-none focus:border-amber-300"
+                />
+                {!readOnly && onAddChildToUnion && (
+                  <button
+                    type="button"
+                    title="Shu nikohdan farzand qo‘shish"
+                    onClick={() => onAddChildToUnion(union.id)}
+                    className="rounded-xl border border-teal-400/35 bg-teal-500/15 px-2 py-1 text-[10.5px] font-extrabold text-teal-300 hover:brightness-110 transition cursor-pointer"
+                  >
+                    + Farzand
+                  </button>
+                )}
+              </div>
             </div>
           ))}
         </div>
@@ -311,6 +331,7 @@ export function MemberDrawer({
           )}
         </div>
       )}
-    </aside>
+      </aside>
+    </>
   );
 }

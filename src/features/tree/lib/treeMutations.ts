@@ -153,6 +153,42 @@ export function addRelative(
   };
 }
 
+export function addChildToUnion(
+  tree: ShajaraTreeData,
+  unionId: string,
+): { nextTree: ShajaraTreeData; newPersonId: string } {
+  const targetUnion = tree.unions[unionId];
+  if (!targetUnion) {
+    throw new Error('Oila birligi topilmadi');
+  }
+  const newId = makeId('p');
+  const nextPeople = {
+    ...tree.people,
+    [newId]: {
+      id: newId,
+      firstName: '',
+      lastName: '',
+      gender: 'M' as const,
+      isAlive: true,
+    },
+  };
+  const nextUnions = {
+    ...tree.unions,
+    [unionId]: {
+      ...targetUnion,
+      childrenIds: [...targetUnion.childrenIds, newId],
+    },
+  };
+  return {
+    nextTree: {
+      ...tree,
+      people: nextPeople,
+      unions: nextUnions,
+    },
+    newPersonId: newId,
+  };
+}
+
 export function updatePerson(
   tree: ShajaraTreeData,
   personId: string,

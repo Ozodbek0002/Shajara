@@ -66,7 +66,9 @@ export function PersonCard({
           e.stopPropagation();
           onAddRelative(person.id, 'father');
         }}
-        className="opacity-0 group-hover:opacity-100 focus:opacity-100 absolute -top-3 left-1/2 -translate-x-1/2 inline-flex items-center gap-0.5 rounded-full bg-emerald-500 px-2 py-0.5 text-[10px] font-extrabold text-slate-950 shadow-md transition hover:scale-105 cursor-pointer"
+        className={`${
+          isSelected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus:opacity-100'
+        } absolute -top-3 left-1/2 -translate-x-1/2 inline-flex items-center gap-0.5 rounded-full bg-emerald-500 px-2 py-0.5 text-[10px] font-extrabold text-slate-950 shadow-md transition hover:scale-105 cursor-pointer`}
       >
         <Plus className="h-2.5 w-2.5" />
         Ota/Ona
@@ -80,7 +82,9 @@ export function PersonCard({
           e.stopPropagation();
           onAddRelative(person.id, 'spouse');
         }}
-        className="opacity-0 group-hover:opacity-100 focus:opacity-100 absolute top-1/2 -right-3 -translate-y-1/2 inline-flex h-6 w-6 items-center justify-center rounded-full bg-amber-400 text-slate-950 shadow-md transition hover:scale-110 cursor-pointer"
+        className={`${
+          isSelected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus:opacity-100'
+        } absolute top-1/2 -right-3 -translate-y-1/2 inline-flex h-6 w-6 items-center justify-center rounded-full bg-amber-400 text-slate-950 shadow-md transition hover:scale-110 cursor-pointer`}
       >
         <Plus className="h-3.5 w-3.5" />
       </button>
@@ -93,7 +97,9 @@ export function PersonCard({
           e.stopPropagation();
           onAddRelative(person.id, 'child');
         }}
-        className="opacity-0 group-hover:opacity-100 focus:opacity-100 absolute -bottom-3 left-1/2 -translate-x-1/2 inline-flex items-center gap-0.5 rounded-full bg-teal-400 px-2 py-0.5 text-[10px] font-extrabold text-slate-950 shadow-md transition hover:scale-105 cursor-pointer"
+        className={`${
+          isSelected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus:opacity-100'
+        } absolute -bottom-3 left-1/2 -translate-x-1/2 inline-flex items-center gap-0.5 rounded-full bg-teal-400 px-2 py-0.5 text-[10px] font-extrabold text-slate-950 shadow-md transition hover:scale-105 cursor-pointer`}
       >
         <Plus className="h-2.5 w-2.5" />
         Farzand

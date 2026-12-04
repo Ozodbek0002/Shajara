@@ -33,6 +33,7 @@ import type {
 import { computeTreeLayout } from '@/features/tree/lib/layoutEngine';
 import { computeYettiPusht } from '@/features/tree/lib/yettiPusht';
 import {
+  addChildToUnion,
   addRelative,
   deletePerson,
   findPartnerUnions,
@@ -234,6 +235,12 @@ export function TreeBuilderPage() {
     setSelectedId(newPersonId);
   };
 
+  const handleAddChildToUnion = (unionId: string) => {
+    const { nextTree, newPersonId } = addChildToUnion(treeData, unionId);
+    applyTreeChange(nextTree);
+    setSelectedId(newPersonId);
+  };
+
   const handleUpdatePerson = (personId: string, patch: Partial<Person>) => {
     applyTreeChange(updatePerson(treeData, personId, patch));
   };
@@ -378,9 +385,9 @@ export function TreeBuilderPage() {
   return (
     <div className="h-screen flex flex-col overflow-hidden bg-[var(--bg-canvas)]">
       {/* Top Toolbar */}
-      <header className="no-print z-40 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] backdrop-blur-xl px-4 py-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
+      <header className="no-print z-40 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] backdrop-blur-xl px-3 sm:px-4 2xl:px-6 py-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <Logo size="sm" />
             <div className="hidden sm:block h-6 w-px bg-[var(--border-hairline)]" />
 
@@ -488,7 +495,7 @@ export function TreeBuilderPage() {
                 persistTree(e.target.value, treeData);
               }}
               aria-label="Shajara nomi"
-              className="w-40 sm:w-52 rounded-xl border border-transparent hover:border-[var(--border-hairline)] focus:border-emerald-400 bg-transparent px-2.5 py-1.5 text-sm font-extrabold outline-none transition"
+              className="w-28 sm:w-44 lg:w-52 rounded-xl border border-transparent hover:border-[var(--border-hairline)] focus:border-emerald-400 bg-transparent px-2 py-1 text-xs sm:text-sm font-extrabold outline-none transition"
             />
 
             <span className="hidden md:inline-flex items-center gap-1 rounded-full bg-[var(--bg-subtle)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text-muted)]">
@@ -719,6 +726,7 @@ export function TreeBuilderPage() {
           onClose={() => setSelectedId(undefined)}
           onUpdate={handleUpdatePerson}
           onAddRelative={handleAddRelative}
+          onAddChildToUnion={handleAddChildToUnion}
           onUpdateMarriageYear={handleUpdateMarriageYear}
           onSetFocusRoot={(id) => applyTreeChange({ ...treeData, rootFocusId: id })}
           onDelete={handleDeletePerson}

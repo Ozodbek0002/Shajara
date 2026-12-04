@@ -120,6 +120,7 @@ export function AdminDashboardPage() {
   const [selectedPersonId, setSelectedPersonId] = useState<string | undefined>(undefined);
   const [orientation, setOrientation] = useState<LayoutOrientation>('vertical');
   const [focusMode, setFocusMode] = useState(false);
+  const [mobileTab, setMobileTab] = useState<'users' | 'tree'>('users');
   const [confirmDeleteTreeId, setConfirmDeleteTreeId] = useState<string | null>(null);
   const [centerTrigger, setCenterTrigger] = useState(0);
 
@@ -218,6 +219,7 @@ export function AdminDashboardPage() {
   const handleSelectTree = (tree: AdminTreeSummary) => {
     setSelectedTreeId(tree.id);
     setSelectedPersonId(undefined);
+    setMobileTab('tree');
     setCenterTrigger((c) => c + 1);
   };
 
@@ -309,10 +311,36 @@ export function AdminDashboardPage() {
         </div>
       )}
 
+      {/* Mobile / Tablet Pane Switcher */}
+      <div className="lg:hidden flex items-center gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-2">
+        <button
+          type="button"
+          onClick={() => setMobileTab('users')}
+          className={`flex-1 rounded-xl py-1.5 text-xs font-extrabold transition cursor-pointer ${
+            mobileTab === 'users' ? 'bg-emerald-500 text-slate-950' : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)]'
+          }`}
+        >
+          Foydalanuvchilar ({overview?.stats.totalUsers ?? 0})
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobileTab('tree')}
+          className={`flex-1 rounded-xl py-1.5 text-xs font-extrabold transition cursor-pointer ${
+            mobileTab === 'tree' ? 'bg-emerald-500 text-slate-950' : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)]'
+          }`}
+        >
+          Vizual daraxt
+        </button>
+      </div>
+
       {/* Main Split Workspace: Left Users + Exported/Saved Trees | Right Exact Visual Tree */}
       <div className="flex flex-1 min-h-0 flex-col lg:flex-row overflow-hidden">
         {/* Left Sidebar: Users and their Trees */}
-        <aside className="w-full lg:w-[360px] shrink-0 border-b lg:border-b-0 lg:border-r border-[var(--border-hairline)] bg-[var(--bg-surface)] backdrop-blur-xl flex flex-col max-h-[42vh] lg:max-h-none">
+        <aside
+          className={`${
+            mobileTab === 'users' ? 'flex' : 'hidden'
+          } lg:flex flex-1 lg:flex-none w-full lg:w-[350px] xl:w-[390px] 2xl:w-[430px] shrink-0 lg:border-r border-[var(--border-hairline)] bg-[var(--bg-surface)] backdrop-blur-xl flex-col min-h-0`}
+        >
           <div className="p-4 border-b border-[var(--border-hairline)] space-y-3">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-extrabold">Foydalanuvchilar va Shajaralar</h2>
@@ -457,7 +485,11 @@ export function AdminDashboardPage() {
         </aside>
 
         {/* Right Canvas Area: Exact User-Matching Visual Tree View */}
-        <section className="flex-1 flex flex-col min-w-0 min-h-0">
+        <section
+          className={`${
+            mobileTab === 'tree' ? 'flex' : 'hidden'
+          } lg:flex flex-1 flex-col min-w-0 min-h-0`}
+        >
           {activeTree && activeLayout ? (
             <>
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-2">

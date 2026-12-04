@@ -78,3 +78,58 @@ test('parseImportedShajaraJson supports re-import of exported shajara-v1 JSON wi
   assert.equal(parsed.data.people.p2.gender, 'F');
   assert.equal(parsed.data.unions.u1.marriageYear, '2026');
 });
+
+test('Multi-spouse layout keeps extra wives beside shared partner with children directly underneath each wife', () => {
+  const tree = {
+    rootFocusId: 'men',
+    people: {
+      davlat: { id: 'davlat', firstName: 'Davlat', lastName: 'X', gender: 'M' },
+      otabek: { id: 'otabek', firstName: 'Otabek', lastName: 'X', gender: 'M' },
+      x1: { id: 'x1', firstName: 'Xotini1', lastName: 'X', gender: 'F' },
+      x2: { id: 'x2', firstName: 'Xotini2', lastName: 'X', gender: 'F' },
+      x3: { id: 'x3', firstName: 'Xotin3', lastName: 'X', gender: 'F' },
+      x2c1: { id: 'x2c1', firstName: 'X2Bola1', lastName: 'X', gender: 'M' },
+      x2c2: { id: 'x2c2', firstName: 'X2Bola2', lastName: 'X', gender: 'M' },
+      x3c1: { id: 'x3c1', firstName: 'X3Bola1', lastName: 'X', gender: 'M' },
+      bobo: { id: 'bobo', firstName: 'Ozodbek', lastName: 'X', gender: 'M' },
+      buvi: { id: 'buvi', firstName: 'Bikajon', lastName: 'X', gender: 'F' },
+      u1b1: { id: 'u1b1', firstName: 'Aka1', lastName: 'X', gender: 'M' },
+      u1b2: { id: 'u1b2', firstName: 'Aka2', lastName: 'X', gender: 'M' },
+      men: { id: 'men', firstName: 'Ozodbek', lastName: 'Ozodov', gender: 'M' },
+    },
+    unions: {
+      uTop: { id: 'uTop', partner1Id: 'davlat', childrenIds: ['otabek'] },
+      u1: { id: 'u1', partner1Id: 'otabek', partner2Id: 'x1', childrenIds: ['bobo', 'u1b1', 'u1b2'], marriageYear: '1930' },
+      u2: { id: 'u2', partner1Id: 'otabek', partner2Id: 'x2', childrenIds: ['x2c1', 'x2c2'], marriageYear: '2026' },
+      u3: { id: 'u3', partner1Id: 'otabek', partner2Id: 'x3', childrenIds: ['x3c1'], marriageYear: '2025' },
+      uBobo: { id: 'uBobo', partner1Id: 'bobo', partner2Id: 'buvi', childrenIds: ['men'], marriageYear: '1965' },
+    },
+  };
+
+  const layout = computeTreeLayout(tree, 'vertical');
+  const allNodes = Object.values(layout.nodes);
+
+  // Zero overlaps across all 13 cards
+  for (let i = 0; i < allNodes.length; i++) {
+    for (let j = i + 1; j < allNodes.length; j++) {
+      const a = allNodes[i];
+      const b = allNodes[j];
+      const overlapX = a.x < b.x + b.width && a.x + a.width > b.x;
+      const overlapY = a.y < b.y + b.height && a.y + a.height > b.y;
+      assert.equal(overlapX && overlapY, false, `Overlap between ${a.person.id} and ${b.person.id}`);
+    }
+  }
+
+  // Extra wives must sit to the left of Otabek, with X3 outer-left and X2 inner-left next to Otabek
+  assert.ok(layout.nodes.x3.x < layout.nodes.x2.x);
+  assert.ok(layout.nodes.x2.x < layout.nodes.otabek.x);
+  assert.ok(layout.nodes.otabek.x < layout.nodes.x1.x);
+
+  // X2's children must sit directly underneath X2 (to the left of Otabek, NOT mixed with X1's spine!)
+  assert.ok(layout.nodes.x2c2.x < layout.nodes.bobo.x);
+  assert.ok(layout.nodes.x3c1.x < layout.nodes.x2c1.x);
+
+  // X1's non-spine siblings stay to the right of the main spine, clear of X2/X3
+  assert.ok(layout.nodes.bobo.x < layout.nodes.u1b1.x);
+  assert.equal(layout.spouseBridges.length, 4);
+});

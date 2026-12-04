@@ -37,6 +37,8 @@ export function TreeCanvas({
   const [pan, setPan] = useState({ x: 40, y: 40 });
   const [editingUnionId, setEditingUnionId] = useState<string | null>(null);
   const [draftYear, setDraftYear] = useState('');
+
+  const pointersRef = useRef(new Map<number, { x: number; y: number }>());
   const dragRef = useRef<{ active: boolean; startX: number; startY: number; origX: number; origY: number }>({
     active: false,
     startX: 0,
@@ -44,6 +46,14 @@ export function TreeCanvas({
     origX: 0,
     origY: 0,
   });
+  const pinchRef = useRef<{
+    dist: number;
+    scale: number;
+    panX: number;
+    panY: number;
+    midX: number;
+    midY: number;
+  } | null>(null);
 
   const pushtLevelById = new Map<string, number>();
   yettiPushtSteps.forEach((step) => pushtLevelById.set(step.person.id, step.level));
@@ -52,10 +62,10 @@ export function TreeCanvas({
     const el = containerRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
-    const topReserve = yettiPushtSteps.length > 0 ? 72 : 24;
-    const bottomReserve = 72;
-    const availW = Math.max(300, rect.width - 48);
-    const availH = Math.max(240, rect.height - topReserve - bottomReserve);
+    const topReserve = yettiPushtSteps.length > 0 ? 64 : 20;
+    const bottomReserve = 68;
+    const availW = Math.max(240, rect.width - 32);
+    const availH = Math.max(200, rect.height - topReserve - bottomReserve);
     const fitScale = Math.min(0.95, Math.max(0.25, Math.min(availW / layout.width, availH / layout.height)));
     const focusNode = focusRootId ? layout.nodes[focusRootId] : undefined;
     const nextX =
@@ -67,7 +77,10 @@ export function TreeCanvas({
     setPan({ x: nextX, y: nextY });
   };
 
+  const skipNextAutoPanRef = useRef(false);
+
   useEffect(() => {
+    skipNextAutoPanRef.current = true;
     fitView();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [centerTrigger, layout.orientation, layout.width, layout.height]);
@@ -75,6 +88,11 @@ export function TreeCanvas({
   const prevSelectedRef = useRef<string | undefined>(selectedId);
 
   useEffect(() => {
+    if (skipNextAutoPanRef.current) {
+      skipNextAutoPanRef.current = false;
+      prevSelectedRef.current = selectedId;
+      return;
+    }
     if (prevSelectedRef.current === selectedId) return;
     prevSelectedRef.current = selectedId;
     if (!selectedId || !layout.nodes[selectedId] || !containerRef.current) return;
@@ -83,10 +101,9 @@ export function TreeCanvas({
     const node = layout.nodes[selectedId];
     const cx = node.x + node.width / 2;
     const cy = node.y + node.height / 2;
-    // Only pan gently if selected node is near/outside viewport
     const screenX = cx * scale + pan.x;
     const screenY = cy * scale + pan.y;
-    if (screenX < 90 || screenX > rect.width - 90 || screenY < 90 || screenY > rect.height - 90) {
+    if (screenX < 70 || screenX > rect.width - 70 || screenY < 70 || screenY > rect.height - 70) {
       setPan({
         x: rect.width / 2 - cx * scale,
         y: rect.height / 2 - cy * scale,
@@ -109,28 +126,67 @@ export function TreeCanvas({
 
   const handlePointerDown = (e: React.PointerEvent) => {
     if ((e.target as HTMLElement).closest('[data-person-card="true"], [data-marriage-pill="true"]')) return;
-    dragRef.current = {
-      active: true,
-      startX: e.clientX,
-      startY: e.clientY,
-      origX: pan.x,
-      origY: pan.y,
-    };
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    try {
+      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    } catch {
+      // ignore synthetic events
+    }
+
+    if (pointersRef.current.size === 1) {
+      dragRef.current = {
+        active: true,
+        startX: e.clientX,
+        startY: e.clientY,
+        origX: pan.x,
+        origY: pan.y,
+      };
+      pinchRef.current = null;
+    } else if (pointersRef.current.size === 2) {
+      dragRef.current.active = false;
+      const pts = [...pointersRef.current.values()];
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
+      const rect = containerRef.current?.getBoundingClientRect();
+      const midX = (pts[0].x + pts[1].x) / 2 - (rect?.left ?? 0);
+      const midY = (pts[0].y + pts[1].y) / 2 - (rect?.top ?? 0);
+      pinchRef.current = { dist, scale, panX: pan.x, panY: pan.y, midX, midY };
+    }
   };
 
   const handlePointerMove = (e: React.PointerEvent) => {
-    if (!dragRef.current.active) return;
-    setPan({
-      x: dragRef.current.origX + (e.clientX - dragRef.current.startX),
-      y: dragRef.current.origY + (e.clientY - dragRef.current.startY),
-    });
+    if (!pointersRef.current.has(e.pointerId)) return;
+    pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (pointersRef.current.size === 2 && pinchRef.current) {
+      const pts = [...pointersRef.current.values()];
+      const newDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
+      const p = pinchRef.current;
+      const nextScale = Math.min(1.85, Math.max(0.25, Number((p.scale * (newDist / p.dist)).toFixed(2))));
+      const ratio = nextScale / p.scale;
+      setScale(nextScale);
+      setPan({
+        x: p.midX - (p.midX - p.panX) * ratio,
+        y: p.midY - (p.midY - p.panY) * ratio,
+      });
+      return;
+    }
+
+    if (dragRef.current.active && pointersRef.current.size === 1) {
+      setPan({
+        x: dragRef.current.origX + (e.clientX - dragRef.current.startX),
+        y: dragRef.current.origY + (e.clientY - dragRef.current.startY),
+      });
+    }
   };
 
   const handlePointerUp = (e: React.PointerEvent) => {
-    if (dragRef.current.active) {
-      dragRef.current.active = false;
+    pointersRef.current.delete(e.pointerId);
+    if (pointersRef.current.size < 2) pinchRef.current = null;
+    if (pointersRef.current.size === 0) dragRef.current.active = false;
+    try {
       (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
+    } catch {
+      // ignore
     }
   };
 
@@ -140,7 +196,8 @@ export function TreeCanvas({
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
-      className="relative flex-1 min-w-0 overflow-hidden canvas-dots bg-[var(--bg-canvas)] cursor-grab active:cursor-grabbing select-none"
+      onPointerCancel={handlePointerUp}
+      className="relative flex-1 min-w-0 overflow-hidden touch-none canvas-dots bg-[var(--bg-canvas)] cursor-grab active:cursor-grabbing select-none"
     >
       <div
         style={{
@@ -152,19 +209,18 @@ export function TreeCanvas({
         className="relative transition-transform duration-75 ease-out"
       >
         <svg width={layout.width} height={layout.height} className="pointer-events-none absolute inset-0 overflow-visible">
-          {/* Spouse marriage connectors */}
+          {/* Spouse marriage connectors (direct & non-crossing arches) */}
           {layout.spouseBridges.map((bridge) => {
             const active = lineageUnionIds.has(bridge.unionId);
             return (
-              <line
+              <path
                 key={bridge.unionId}
-                x1={bridge.x1}
-                y1={bridge.y1}
-                x2={bridge.x2}
-                y2={bridge.y2}
-                stroke={active ? '#f59e0b' : 'rgba(148,163,184,0.45)'}
-                strokeWidth={active ? 2.4 : 1.7}
+                d={bridge.path}
+                fill="none"
+                stroke={active ? '#f59e0b' : 'rgba(148,163,184,0.48)'}
+                strokeWidth={active ? 2.4 : 1.75}
                 strokeDasharray="5 4"
+                strokeLinecap="round"
               />
             );
           })}
@@ -202,7 +258,7 @@ export function TreeCanvas({
             <div
               key={`pill-${bridge.unionId}`}
               data-marriage-pill="true"
-              style={{ left: `${bridge.midX}px`, top: `${bridge.midY}px` }}
+              style={{ left: `${bridge.badgeX}px`, top: `${bridge.badgeY}px` }}
               className="absolute z-30 -translate-x-1/2 -translate-y-1/2"
               onClick={(e) => e.stopPropagation()}
             >
@@ -260,15 +316,15 @@ export function TreeCanvas({
         })}
       </div>
 
-      {/* Top-left Yetti Pusht Chain */}
+      {/* Top-left Yetti Pusht Chain (horizontally scrollable on small phones) */}
       {yettiPushtSteps.length > 0 && (
-        <div className="no-print pointer-events-auto absolute top-3 left-4 z-30 glass-panel rounded-2xl px-3.5 py-2 max-w-[92vw] sm:max-w-xl">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-[var(--accent-emerald)]">
+        <div className="no-print pointer-events-auto absolute top-3 left-3 sm:left-4 z-30 glass-panel rounded-2xl px-3 py-1.5 sm:px-3.5 sm:py-2 max-w-[calc(100vw-1.5rem)] sm:max-w-xl overflow-x-auto no-scrollbar">
+          <div className="flex items-center gap-2 whitespace-nowrap">
+            <span className="inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-[var(--accent-emerald)] shrink-0">
               <Compass className="h-3.5 w-3.5" />
               Yetti pusht ({yettiPushtSteps.length}/7):
             </span>
-            <div className="flex flex-wrap items-center gap-1">
+            <div className="flex items-center gap-1">
               {yettiPushtSteps.map((step, i) => (
                 <button
                   key={step.person.id}
@@ -290,9 +346,8 @@ export function TreeCanvas({
       )}
 
       {/* Bottom HUD: Mini-map + Zoom */}
-      <div className="no-print pointer-events-none absolute bottom-4 left-4 right-4 flex items-end justify-between gap-3">
+      <div className="no-print pointer-events-none absolute bottom-3 left-3 right-3 sm:bottom-4 sm:left-4 sm:right-4 flex items-end justify-between gap-3">
         <div className="pointer-events-auto">
-          {/* Compact Radar Minimap */}
           <div className="hidden sm:block glass-panel rounded-2xl p-2 w-36 h-20 overflow-hidden">
             <svg viewBox={`0 0 ${layout.width} ${layout.height}`} className="h-full w-full">
               {layout.edges.map((e) => (
@@ -315,7 +370,7 @@ export function TreeCanvas({
         </div>
 
         {/* Bottom-right Zoom Pill */}
-        <div className="pointer-events-auto glass-panel inline-flex items-center gap-1 rounded-full p-1.5">
+        <div className="pointer-events-auto glass-panel inline-flex items-center gap-1 rounded-full p-1 sm:p-1.5 ml-auto">
           <button
             type="button"
             onClick={() => setScale((s) => Math.max(0.25, Number((s - 0.12).toFixed(2))))}
@@ -324,7 +379,7 @@ export function TreeCanvas({
           >
             <ZoomOut className="h-4 w-4" />
           </button>
-          <span className="min-w-[46px] text-center text-xs font-extrabold">{Math.round(scale * 100)}%</span>
+          <span className="min-w-[44px] text-center text-xs font-extrabold">{Math.round(scale * 100)}%</span>
           <button
             type="button"
             onClick={() => setScale((s) => Math.min(1.85, Number((s + 0.12).toFixed(2))))}
